@@ -1,0 +1,26 @@
+[project]
+name = "agent-engine"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "darknight7476", email = "3460331916@qq.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "openai>=3.69.1",
+    "pydantic>=2.14.4",
+    "python-dotenv>=1.2.4",
+]
+
+[project.scripts]
+agent-engine = "agent_engine:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+test = [
+    "pytest>=9.2.0",
+]
