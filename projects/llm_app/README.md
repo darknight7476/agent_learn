@@ -140,7 +140,7 @@ cd agent-engineering/projects
 复制脱敏模板并填入真实值：
 
 ```bash
-cp .env.example .env    # Windows: copy .env.example .env
+cp .env.examples .env    # Windows: copy .env.examples .env
 ```
 
 编辑 `.env`，必填：

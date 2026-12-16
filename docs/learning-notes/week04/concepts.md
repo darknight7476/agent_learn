@@ -35,3 +35,39 @@ for step in range(max_step):
 ### **max_steps**
 
 如果没有设置最大执行次数，模型会无限循环调用工具，消耗token但是不会输出结果，为此需要在代码中增加限制，在达到限制次数后代码直接返回最后一次输出，或者再调一次**不传 tools 参数**的模型做总结
+
+## Day2: DeepSeek Tool Calling
+
+LLM不调用函数只输出"我要调用X，参数是()"的结构化JSON；Tool Calling与普通对话的区别是"程序读的Vs给人读的"
+
+### tool参数三要素
+
+| name        | 工具对应的函数名称                    |
+| ----------- | ------------------------------------- |
+| description | 工具功能描述，决定llm什么时候调用工具 |
+| parameters  | 工具需要的参数类型以及参数含义        |
+
+JSON Schema是输出格式合同但不会对模型输出格式校验，输出校验还是得由本地去负责
+
+### 一次工具调用消息
+
+| user消息                    | {'role':'user', 'content': ''}                       |
+| --------------------------- | ---------------------------------------------------- |
+| assistant消息(带tool_calls) | {'role':'assistant', 'tool_calls':}                  |
+| tool消息(带tool_call_id)    | {'role': 'tool', 'tool_call_id':前一次的assistant的} |
+
+- 丢失 assistant 的 tool_calls 消息(只剩 content)→ 无报错，但“已决定调工具”的记录消失，语义退化为普通对话；
+- tool 消息存在但找不到对应的 assistant tool_calls → 服务端 400。 
+
+### 三层模型
+
+```python
+数据流方向：模型--->本地
+JSON 字符串(arguments) → json.loads() → dict → func(**dict)
+```
+
+最外层由`ChatCompletionMessage` 对象(属性访问、可原样回传)包装
+
+### **Observation 可信度**
+
+工具结果是本地执行返回的，模型不会去检验工具执行结果真实性由程序100%负责

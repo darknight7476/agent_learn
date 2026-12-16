@@ -452,7 +452,7 @@ async def update_item(
         Body(
             openapi_examples={
                 "normal": {
-                    "summary": "A normal example",
+                    "summary": "A normal examples",
                     "description": "A **normal** item works correctly.",
                     "value": {
                         "name": "Foo",
@@ -462,7 +462,7 @@ async def update_item(
                     },
                 },
                 "converted": {
-                    "summary": "An example with converted data",
+                    "summary": "An examples with converted data",
                     "description": "FastAPI can convert price `strings` to actual `numbers` automatically",
                     "value": {
                         "name": "Bar",

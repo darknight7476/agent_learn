@@ -24,4 +24,36 @@
 ## 经验沉淀
 
 - 文本式 ReAct vs 结构化 Tool Calling：结构化受益方是调用方程序——字段固定、不用解析自然语言、参数是可校验的 JSON。本质是"给程序消费的数据"和"给人看的文本"之分。
-- 参数是 JSON 字符串，需要 json.loads() 才能变成 Python 字典；Observation 必须以 role: tool 消息、带 tool_call_id 回传（id 不匹配会怎样，Day 2 验证）。
+- 参数是 JSON 字符串，需要 json.loads() 才能变成 Python 字典；Observation 必须以 role: tool 消息、带 tool_call_id 回传。
+
+
+## Day 2：DeepSeek Tool Calling
+
+### 1. JSON Schema 是合同，不是校验器：模型违约传字符串
+
+- 现象：tools 里 parameters 明明定义了 `"a": {"type": "number"}`，模型返回的却是 `arguments='{"a": "200", "b": "100"}'`——类型是字符串。
+- 原因：API 服务端不校验工具参数类型，Schema 只是给模型的输出格式约定；模型偶尔违约，错误直接流进 Python 函数（字符串相加会变成 "200100"）。
+- 解决：Day 3 在 ToolExecutor 里自己做参数校验（类型检查是它的职责之一）。
+- 教训：模型的一切输出都当不可信输入处理；Schema 降低违约概率，但不保证不违约。
+
+### 2. 丢失 assistant tool_calls 消息：无报错的破坏 vs 无主 tool 消息的 400
+
+- 现象（实验 A）：把 assistant 消息替换成 `{"role": "assistant", "content": str(message)}` 后再请求——不报错，但模型发起了一次全新的 tool_call（id 变了），对话退化成普通聊天后重新决策，多花一次调用。
+- 现象（实验 B）：保留假 assistant 消息、追加带原 tool_call_id 的 tool 消息——400：`Messages with role 'tool' must be a response to a preceding message with 'tool_calls'`。
+- 原因：API 只校验单条消息的结构合法性和跨消息的配对一致性（tool 消息必须向前找到带 tool_calls 的 assistant 消息）；它不管语义上模型是否"已经决定过"。实验 A 的两条消息各自合法所以放行，破坏发生在语义层。
+- 解决：assistant 的 tool_calls 消息原样 append（SDK 对象不转换），tool 消息用对应 call 的 id 配对。
+- 教训：没有报错 ≠ 没有破坏；配对机制由服务端强制，正反两面都要亲手验过才真正理解。
+
+### 3. 手写 Observation，模型照单全收
+
+- 现象：demo 里 tool 消息的 content 是手写的 "300"，模型立刻自信地回答 200+100=300。
+- 原因：模型不验证工具结果的真实性，Observation 是什么它就信什么。
+- 解决：Day 2 demo 允许手写（官方示例同样写死 "24℃"），真实执行交给 Day 3 的 ToolExecutor。
+- 教训：Observation 的真实性 100% 由调用方程序负责；模型对工具结果的"信任"是无条件的。
+
+### 4. uv run 构建失败
+
+- 现象：uv run 直接报错要求 src 布局的包模块；uv 环境装好了却没被使用。
+- 原因：两件事。①uv init 默认把项目建成可安装的包（build-backend = uv_build），每次 uv run 都要先把项目安装成模块，应用型项目没有 src 目录必然失败；②跑脚本时没用 uv run，解释器落回了 conda。
+- 解决：pyproject.toml 末尾加 `[tool.uv]` + `package = false`（与第 1-3 周项目做法一致）；目录 example/ 改名 examples/；之后一律 `uv run python ...`。
+- 教训：项目 ≠ 包——包是需要被安装的库（src 布局 + 构建后端），项目只是代码目录（只需要依赖管理）。读 traceback 先读最后一行，SDK 的调用栈只是错误的运输路线。

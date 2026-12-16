@@ -285,9 +285,9 @@ metadata.create_all(postgresql_engine)
 
 ```python
 # 增删改查
-stmt_add = insert(users_table).values(name='Alice', email='alice@example.com')
+stmt_add = insert(users_table).values(name='Alice', email='alice@examples.com')
 with postgresql_engine.connect() as conn:
-    conn.execute(delete(users_table).where(users_table.c.email == "alice@example.com"))
+    conn.execute(delete(users_table).where(users_table.c.email == "alice@examples.com"))
     result = conn.execute(stmt_add)
     conn.commit() # Core API 需要手动提交事务
     print(f"插入成功，主键 ID: {result.inserted_primary_key}")
@@ -307,7 +307,7 @@ with postgresql_engine.connect() as conn:
 stmt_update = (
     update(users_table)
     .where(users_table.c.name == 'Alice')
-    .values(email='alice_new@example.com')
+    .values(email='alice_new@examples.com')
 )
 
 with postgresql_engine.connect() as conn:
@@ -434,7 +434,7 @@ Session = sessionmaker(bind=postgresql_engine)
 # 创建Session实例
 with Session() as session:
     # 创建User对象
-    new_user = User(name= 'Bob',email='bob@example.com')
+    new_user = User(name= 'Bob',email='bob@examples.com')
 
     # 添加对象到Session
     session.add(new_user)
@@ -464,7 +464,7 @@ with Session() as session:
     # query
     user_update = session.query(User).filter_by(name= 'Bob').first()
     if user_update:
-        user_update.email = 'bob_new@example.com'
+        user_update.email = 'bob_new@examples.com'
         session.commit()
         print("Bob 的邮箱已更新。")
 
