@@ -102,3 +102,40 @@ Executor 工具执行失败时不抛异常，而是返回 `{"success": False, "e
 
 Schema 在 Registry 里只存一份，get_tool_schemas()（给模型的菜单）和 get_tool()（本地执行）都从它派生。存两份，改工具时忘改一处，"模型看到的工具"和"实际存在的工具"就会不一致。
 
+
+
+## Day 4：LLMClient 与单次工具调用
+
+### 职责边界
+
+LLMClient 只做一次 HTTP 请求/响应：组装 kwargs → create → 返回 choices[0].message。不执行工具、不管理循环。
+
+分层的依据**不是**"工具在本地"，而是**每个模块只有一个变化的理由**：换模型动 LLMClient，改校验动 Executor，改终止策略动 AgentLoop。判断职责分得好不好，就看"改 A 会不会被迫动 B"。
+
+### Thought 的真实形态：reasoning_content
+
+DeepSeek 响应中出现了` reasoning_content` 字段——模型思考过程的实物。两条规则：
+
+1. 只看不依赖：行为契约字段是 `tool_calls`，`reasoning_content `不保证存在（不同模型/模式）；
+2. 不解析它做逻辑判断。
+
+Action 的契约形态是` tool_calls `字段；Thought 可能以` reasoning_content `出现，但不作为程序依赖。
+
+### 模型守约是概率，不是保证
+
+参数校验永远不能省，Schema 降低违约概率但不保证不违约。
+
+### 收尾调用不传 tools 的语义
+
+`llm_with_tool` 最后一次 `llm.chat(messages)` 不带 tools = **强制总结模式**：模型只能基于已有结果生成文字回复，不可能再发起调用。这个选择把当前版本焊死在"最多一轮工具调用"。如果传了 tools，模型可能再次调用工具，而单次版没有循环去承接——承接多轮的就是 Day 5 的 AgentLoop。
+
+### Observation 升级：信封回传
+
+tool 消息的 content 用 `json.dumps `序列化**整个字典** {"success", "result"/"error"}，而不是裸结果——Observation 自带状态语义，模型显式看到成功/失败标志。原则不变：回传给 API 的内容一律是 JSON 字符串（ensure_ascii=False）。
+
+### 错误也是 Observation
+
+"计算 100/0" → div 抛 ValueError → Executor 包成错误信封 → 模型基于它组织出"除数不能为 0，数学上无定义"的回答。模型的 reasoning 显示它明知除零无定义，仍然选择先调工具（"Let's just call it and see"）——**Acting 给 Reasoning 提供真实反馈**的活案例，ReAct 的核心价值第一次在自己代码里亲眼见到。
+
+### 模型输出一律不可信
+

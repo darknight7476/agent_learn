@@ -1,15 +1,31 @@
-import json
 from app.core.llm import LLMClient
 from app.tools.registry import ToolRegistry
 from app.tools.executor import ToolExecutor
+from app.agent.loop import AgentLoop
 
 
 class Agent:
-    def __init__(self, registry: ToolRegistry, executor: ToolExecutor, client: LLMClient):
-        self.registry = registry
-        self.executor = executor
-        self.client = client
+    def __init__(self):
+        self.registry = ToolRegistry()
+        self.loop = AgentLoop(
+            llm=LLMClient(),
+            executor=ToolExecutor(self.registry),
+            max_steps=5,
+        )
 
+    def run(self, message):
+        return self.loop.run(user_input=message, tool_schema=self.registry.get_tool_schemas())
+
+    def register_tool(self, name, func, description, parameters):
+        self.registry.register(
+            name=name,
+            func=func,
+            description=description,
+            parameters=parameters,
+        )
+
+    """
+    单次版本已弃用
     def llm_with_tool(self, message):
         messages = [message]
         tools = self.registry.get_tool_schemas()
@@ -24,3 +40,4 @@ class Agent:
                 else:
                     messages.append({'role': 'tool', 'tool_call_id': tool_call.id, 'content': json.dumps(tool_result, ensure_ascii=False)})
         return self.client.chat(messages=messages)
+    """
