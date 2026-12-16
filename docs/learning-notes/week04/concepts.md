@@ -102,8 +102,3 @@ Executor 工具执行失败时不抛异常，而是返回 `{"success": False, "e
 
 Schema 在 Registry 里只存一份，get_tool_schemas()（给模型的菜单）和 get_tool()（本地执行）都从它派生。存两份，改工具时忘改一处，"模型看到的工具"和"实际存在的工具"就会不一致。
 
-### 延伸（未实现，记下方向）
-
-- pytest fixture 消除测试里重复的"建 registry + 注册"样板；
-- 参数校验放在注册边界还是执行边界，各牺牲什么；
-- Executor 的 str(e) 丢失异常类型，应改成 f"{type(e).__name__}: {e}" 让 Observation 保留类型信息。
