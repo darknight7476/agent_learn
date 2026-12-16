@@ -63,7 +63,7 @@ print(response)
 tool_call = response.tool_calls[0]
 # message.append(response)
 
-message.append({'role': 'tool', 'tool_call_id': tool_call.id, 'content': '300'})
+message.append({'role': 'tools', 'tool_call_id': tool_call.id, 'content': '300'})
 final_response = send_messages(message)
 print(final_response)
 message.append({'role': 'assistant', 'content': str(response)})

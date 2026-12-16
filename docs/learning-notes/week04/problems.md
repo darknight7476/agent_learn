@@ -57,3 +57,21 @@
 - 原因：两件事。①uv init 默认把项目建成可安装的包（build-backend = uv_build），每次 uv run 都要先把项目安装成模块，应用型项目没有 src 目录必然失败；②跑脚本时没用 uv run，解释器落回了 conda。
 - 解决：pyproject.toml 末尾加 `[tool.uv]` + `package = false`（与第 1-3 周项目做法一致）；目录 example/ 改名 examples/；之后一律 `uv run python ...`。
 - 教训：项目 ≠ 包——包是需要被安装的库（src 布局 + 构建后端），项目只是代码目录（只需要依赖管理）。读 traceback 先读最后一行，SDK 的调用栈只是错误的运输路线。
+
+
+## Day 3：Registry / Executor 与环境排查
+
+### 1. 同机双 pytest + 入口脚本差异："配置明明生效了却跑不起来"
+
+- 现象：裸 pytest 报 `No module named 'app'`；加了 `[tool.pytest.ini_options] pythonpath = ["."]` 后，`uv run python -m pytest` 能跑，`uv run pytest` 和裸 pytest 依然报同样的错。提示符一直挂着 conda 的 (agent)。
+- 排查证据：.venv 的 Python 裸 import app 成功；.venv 的 pytest --co 收集 5 条成功；conda 里也装了 pytest 9.2.0（版本号相同，--version 无法区分环境）；.venv 以 conda 的 python 为基底建，所以 traceback 里标准库路径显示 conda——这是噪音不是证据。
+- 原因：`python -m pytest` 会把当前目录放进 sys.path 首位（语言级保证）；`pytest` 入口脚本把 Scripts 目录放首位，当前目录不在 sys.path。且实测入口脚本方式下 pythonpath ini、PYTHONPATH 环境变量、-o 覆盖全部失效（pytest 9.2 入口脚本的怪癖，原因未深挖）。
+- 解决：本项目统一 `uv run python -m pytest -v`；判断"哪套包在跑"看 traceback 里 **site-packages 段**（conda: D:\conda\envs\agent\... vs .venv: ...\agent-engine\.venv\...），标准库路径只说明基底解释器。
+- 教训：环境问题先侦察后动手——`uv run python -c "import sys; print(sys.executable)"` 十秒回答"我在哪跑"，不凭感觉改配置；一条规范命令消灭所有噪音。
+
+### 2. 异常对象不能用 == 比较
+
+- 现象：`assert e == ValueError('add工具已存在')` 恒为 False，即使消息一字不差。
+- 原因：异常对象比较的是身份不是消息内容。
+- 解决：`with pytest.raises(ValueError, match="已存在"):` 包住预期抛错语句。
+- 教训：比较值用 ==；验证"抛没抛、抛的是什么"用 pytest.raises + match。
