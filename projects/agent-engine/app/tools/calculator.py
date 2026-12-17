@@ -18,3 +18,15 @@ def div(a: float, b: float):
     if b == 0:
         raise ValueError("除数不能为0")
     return a / b
+
+
+def calculator(operation: str, a: float, b: float):
+    way = {
+        "add": add,
+        'sub': sub,
+        'mul': mul,
+        'div': div,
+    }
+    if operation not in way:
+        raise ValueError(f"不支持的运算: {operation}")
+    return way[operation](a, b)

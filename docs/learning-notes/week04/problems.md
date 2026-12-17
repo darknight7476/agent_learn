@@ -75,3 +75,50 @@
 - 原因：异常对象比较的是身份不是消息内容。
 - 解决：`with pytest.raises(ValueError, match="已存在"):` 包住预期抛错语句。
 - 教训：比较值用 ==；验证"抛没抛、抛的是什么"用 pytest.raises + match。
+
+
+## Day 5：AgentLoop 与门面重构
+
+### 1. 写了黑匣子却忘了喂数据：record_tool_call 从未被调用
+
+- 现象：State 里精心设计了 tool_calls_history 和 record_tool_call()（记录名字/参数/结果/轮次），loop.py 里执行完工具却直接往下走，黑匣子永远是空的；而且执行结果被赋给了一个叫 record_tool_call 的局部变量，和方法名撞车。
+- 原因：骨架注释里有这一步，抄骨架时跳过了"不起眼"的一行；变量命名随手复制了方法名。
+- 解决：改名后显式调用 state.record_tool_call(...)；黑匣子里现在记录模型给的原始参数字符串（解析失败时也留着）。
+- 教训：监控/记录代码不是"有没有定义"，是"有没有被调用"。
+
+### 2. except 路径里 args 未定义：防住了别人的异常，死在自己的善后上
+
+- 现象：给 json.loads 加 try 保护后，一旦解析失败，流程落进 except，随后的 state.record_tool_call(name=..., args=args, ...) 里 args 从未被赋值 → NameError，整个 run 崩。
+- 原因：args 在 try 块内赋值，except 接住异常时它不存在。
+- 解决：try 之前先取原始字符串 args = tool_call.function.arguments，try 内再 json.loads 覆盖——失败路径的黑匣子里留下的是模型给的原始参数，排查时最有用。
+- 教训：加异常保护时，检查保护范围内的每个变量在 except 路径上是否都有值；"修一个崩点"经常引入另一个崩点。
+
+### 3. 菜单数据的所有权想反了：让 executor 提供 get_tool_schemas
+
+- 现象：AgentLoop 通过 self.executor.registry.get_tool_schemas() 穿透取菜单（loop → executor → registry）。
+- 原因：executor 只是持有 registry 引用，不拥有菜单数据；让中间层转发 = 职责污染 + Least Knowledge 破坏。
+- 解决：Agent 门面在组装时取好 schemas 传给 loop.run；另一个可选方案是 loop 构造时直接注入 registry。
+- 教训：A 持有 B 不等于 A 负责 B 的职责；取数据走最短的 ownership 链。
+
+
+## Day 6：三工具与综合测试
+
+### 1. weather 查的是字面量：WEATHER_DATA['city'] 而不是 WEATHER_DATA[city]
+
+- 现象：查询北京永远失败，Executor 兜到的错误是 KeyError: 'city'；查询广州四次全报 KeyError: '广州'。
+- 原因：字典下标写成了字符串字面量 'city'，不是变量 city；且 except 只接 ValueError，KeyError 直接穿透。错误类型和捕获类型不匹配，等于没捕获。
+- 解决：result = WEATHER_DATA.get(city)；判 None → raise ValueError(f"暂不支持该城市: {city}")——复用"查询未命中返回空、错误抛 ValueError"的既有契约。
+- 教训：修复"异常穿透"类问题时要检查两头——抛出的类型和捕获的类型必须对上；字符串字面量和变量名在字典下标里只差一对引号，IDE 高亮不报错，运行时才炸。
+
+### 2. "修了一半"：错误类型改了，错误行为没变
+
+- 现象：声称修好 weather，实测广州仍是 KeyError——只改了认知，没改代码（或改了没保存/没重跑）。
+- 原因：口头确认代替了回归验证。
+- 教训：协作规则里"我说修好了就再读一遍文件确认"是双向的——我自己交代码前也应该重跑实测再报"修好了"。本次实际影响为零（模型用自主重试兜住了），但那是运气加架构，不是正确性。
+
+### 3. file_search 空关键词漏洞：只挡 None 没挡空串
+
+- 现象：search_files("") 时 "" in content 恒为 True，全项目 .py 全部命中，白烧 20 条结果。
+- 原因：判断写成 if keyword is None，没覆盖空串/纯空白。
+- 解决：if not keyword.strip(): raise ValueError("关键词不能为空")。
+- 教训：校验入参时问自己"这个类型还有哪些 falsy 形态"（None/''/'  '/0）；统一用 not x 而不是 is None，除非 None 有特殊语义。

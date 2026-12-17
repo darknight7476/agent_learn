@@ -2,7 +2,11 @@ class AgentState:
     def __init__(self, user_input, tools):
         # messages 初始为 [user 消息]; tools 存菜单快照
         # current_step = 0; tool_calls_history = []
-        self.messages = [user_input]
+        self.messages = [
+            {'role': 'user',
+             'content': user_input,
+            }
+        ]
         self.tools = tools
         self.current_step = 0
         self.tool_calls_history = []

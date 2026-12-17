@@ -2,13 +2,51 @@ from app.core.llm import LLMClient
 from app.tools.registry import ToolRegistry
 from app.tools.executor import ToolExecutor
 from app.agent.loop import AgentLoop
+from app.tools.calculator import calculator
+from app.tools.weather import get_weather
+from app.tools.file_search import search_files
 
 
 class Agent:
-    def __init__(self):
-        self.registry = ToolRegistry()
+    def __init__(self, registry: ToolRegistry = ToolRegistry(),llm: LLMClient = LLMClient()):
+        self.registry = registry
+        self.register_tool('calculator', calculator, '四则计算器',
+                            {
+                                "type": "object",
+                                "properties":
+                                    {"operation": {"type": "string", "enum": ['add', 'sub', 'mul', 'div']},
+                                     "a": {"type": "number"},
+                                     "b": {"type": "number"}
+                                     },
+                                "required": ["operation", "a", "b"]
+                            }
+                            )
+        self.register_tool('search_files', search_files, '查询包含关键字的文件路径',
+                            {
+                                "type": "object",
+                                "properties":
+                                    {
+                                        "keyword": {
+                                            'type': 'string'
+                                        }
+                                    },
+                                "required": ["keyword"]
+                            }
+                            )
+        self.register_tool('get_weather', get_weather, '天气查询工具',
+                            {
+                                "type": "object",
+                                "properties":
+                                    {
+                                        "city": {
+                                            'type': 'string'
+                                        }
+                                    },
+                                "required": ["city"]
+                            }
+                            )
         self.loop = AgentLoop(
-            llm=LLMClient(),
+            llm=llm,
             executor=ToolExecutor(self.registry),
             max_steps=5,
         )
@@ -24,20 +62,4 @@ class Agent:
             parameters=parameters,
         )
 
-    """
-    单次版本已弃用
-    def llm_with_tool(self, message):
-        messages = [message]
-        tools = self.registry.get_tool_schemas()
-        response = self.client.chat(messages=messages, tools=tools)
-        if response.tool_calls:
-            messages.append(response)
-            for tool_call in response.tool_calls:
-                arg = json.loads(tool_call.function.arguments)
-                tool_result = self.executor.execute(tool_call.function.name, arg)
-                if tool_result['success']:
-                    messages.append({'role': 'tool', 'tool_call_id': tool_call.id, 'content': json.dumps(tool_result, ensure_ascii=False)})
-                else:
-                    messages.append({'role': 'tool', 'tool_call_id': tool_call.id, 'content': json.dumps(tool_result, ensure_ascii=False)})
-        return self.client.chat(messages=messages)
-    """
+

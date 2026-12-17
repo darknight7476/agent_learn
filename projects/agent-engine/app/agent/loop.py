@@ -1,5 +1,8 @@
 import json
 from app.agent.state import AgentState
+from app.core.logging import get_logger
+
+logger = get_logger(__name__)
 
 
 class AgentLoop:
@@ -11,6 +14,7 @@ class AgentLoop:
     def run(self, user_input, tool_schema):
         # 新建 State(每次 run 一份,不跨运行复用)
         state = AgentState(user_input=user_input, tools=tool_schema)
+        logger.info('Agent started')
         # for 循环 max_steps 次:
         #   1. state.next_step()
         #   2. message = llm.chat(state.messages, tools=state.tools)   # 每轮都带!
@@ -22,6 +26,7 @@ class AgentLoop:
         #   return 兜底结果
         for _ in range(self.max_steps):
             state.next_step()
+            logger.info('LLM request started')
             message = self.llm.chat(state.messages, tools=state.tools)
             if message.tool_calls:
                 state.append_message(message)
@@ -29,6 +34,8 @@ class AgentLoop:
                     tool_name = tool_call.function.name
                     tool_id = tool_call.id
                     args = tool_call.function.arguments
+                    logger.info(f'Tool selected:{tool_name}')
+                    logger.info(f'Tool arguments: {args}')
                     try:
                         args = json.loads(args)
                         result = json.dumps(
@@ -56,7 +63,10 @@ class AgentLoop:
                             'content': result,
                         }
                     )
+                    logger.info('Tool execution completed')
             else:
+                logger.info('LLM final response generated')
+                logger.info('Agent finished')
                 return message
 
         response = self.llm.chat(state.messages)
