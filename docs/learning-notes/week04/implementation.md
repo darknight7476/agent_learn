@@ -88,18 +88,3 @@
 
 - 三个工具在门面构造器内注册完毕：calculator / search_files / get_weather，Agent() 即满弹状态。
 - 日志：loop 内 Agent started/LLM request started/Tool selected/Tool arguments/Agent finished（点位修正：request started 移到发请求之前）；httpx 日志降级。
-
-### 六问综合测试结果
-
-| # | 问题 | 实际行为 |
-| --- | --- | --- |
-| 1 | 计算 123 × 456 | calculator(op=mul) → 56088 ✅ |
-| 2 | 查询北京天气 | get_weather → 晴天 8℃ + 出行建议 ✅ |
-| 3 | 搜索 FastAPI | search_files → 1 个文件，模型主动说明"未截断，是全部匹配"并提议继续搜别的词 ✅ |
-| 4 | 自我介绍 | 不调工具，如实介绍自己有的三个工具 ✅ |
-| 5 | 100+200 再乘 3 | 两轮：add(100,200) → mul(300,3) → 900 ✅（对比 Day 5 连加：统一枚举后模型直接用了 mul） |
-| 6 | 查询广州天气 | 修复前：模型自主换 4 种写法重试全败 → 如实上报尝试记录、拒绝编造数据、给替代建议 ✅；修复后（ValueError 信息清晰）：错误一轮即被正确理解 |
-
-### 验证结果
-
-- 六问全部行为正确；pytest 8 passed 无回归；日志点位修正后叙事顺序正确。
