@@ -8,47 +8,47 @@ from app.tools.file_search import search_files
 
 
 class Agent:
-    def __init__(self, registry: ToolRegistry = ToolRegistry(),llm: LLMClient = LLMClient()):
-        self.registry = registry
+    def __init__(self, registry=None, llm=None, max_steps=5):
+        self.registry = registry or ToolRegistry()
         self.register_tool('calculator', calculator, '四则计算器',
-                            {
-                                "type": "object",
-                                "properties":
-                                    {"operation": {"type": "string", "enum": ['add', 'sub', 'mul', 'div']},
-                                     "a": {"type": "number"},
-                                     "b": {"type": "number"}
-                                     },
-                                "required": ["operation", "a", "b"]
-                            }
-                            )
+                           {
+                               "type": "object",
+                               "properties":
+                                   {"operation": {"type": "string", "enum": ['add', 'sub', 'mul', 'div']},
+                                    "a": {"type": "number"},
+                                    "b": {"type": "number"}
+                                    },
+                               "required": ["operation", "a", "b"]
+                           }
+                           )
         self.register_tool('search_files', search_files, '查询包含关键字的文件路径',
-                            {
-                                "type": "object",
-                                "properties":
-                                    {
-                                        "keyword": {
-                                            'type': 'string'
-                                        }
-                                    },
-                                "required": ["keyword"]
-                            }
-                            )
+                           {
+                               "type": "object",
+                               "properties":
+                                   {
+                                       "keyword": {
+                                           'type': 'string'
+                                       }
+                                   },
+                               "required": ["keyword"]
+                           }
+                           )
         self.register_tool('get_weather', get_weather, '天气查询工具',
-                            {
-                                "type": "object",
-                                "properties":
-                                    {
-                                        "city": {
-                                            'type': 'string'
-                                        }
-                                    },
-                                "required": ["city"]
-                            }
-                            )
+                           {
+                               "type": "object",
+                               "properties":
+                                   {
+                                       "city": {
+                                           'type': 'string'
+                                       }
+                                   },
+                               "required": ["city"]
+                           }
+                           )
         self.loop = AgentLoop(
-            llm=llm,
+            llm=llm or LLMClient(),
             executor=ToolExecutor(self.registry),
-            max_steps=5,
+            max_steps=max_steps,
         )
 
     def run(self, message):
@@ -61,5 +61,3 @@ class Agent:
             description=description,
             parameters=parameters,
         )
-
-
