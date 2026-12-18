@@ -1,5 +1,6 @@
-from langchain_core.tools import tool
 from collections import Counter
+
+from langchain_core.tools import tool
 
 
 # @tool 装饰 calculator(a: int, b: int)

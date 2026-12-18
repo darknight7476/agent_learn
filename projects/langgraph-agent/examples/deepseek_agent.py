@@ -1,9 +1,8 @@
-from langchain_core.messages import HumanMessage
-
 from config import llm
-from tool import calculator
-from langgraph.graph import StateGraph, MessagesState, START
+from langchain_core.messages import HumanMessage
+from langgraph.graph import START, MessagesState, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
+from tool import calculator
 
 tool =[calculator]
 llm_with_tools = llm.bind_tools(tool)
@@ -29,11 +28,15 @@ builder.add_conditional_edges('chatbot',
 builder.add_edge('tools', 'chatbot')
 # compile;invoke({"messages": [HumanMessage("123+456")]})
 agent = builder.compile()
-response = agent.invoke({"messages": [HumanMessage("123+456")]})
-print(response)
-response = agent.invoke({"messages": [HumanMessage("你好")]})
-print(response)
-response = agent.invoke({"messages": [HumanMessage("100 x 200")]})
-print(response)
-response = agent.invoke({"messages": [HumanMessage("先计算100+ 200, 再乘3")]})
+# response = agent.invoke({"messages": [HumanMessage("我是小明")]})
+# print(response)
+# messages = response['messages'] + [HumanMessage("我是谁")]
+#
+# response = agent.invoke({"messages": messages})
+# print(response)
+# response = agent.invoke({"messages": [HumanMessage("100 x 200")]})
+# print(response)
+# response = agent.invoke({"messages": [HumanMessage("先计算100+ 200, 再乘3")]})
+# print(response)
+response = agent.invoke({"messages": [HumanMessage("使用字符串工具str_count把 'abc' 和 'def' 相加")]})
 print(response)

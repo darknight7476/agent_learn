@@ -6,7 +6,9 @@
 
 ### 为什么手写 Agent 需要图
 
-week04 的 `AgentLoop.run()`（74 行）里，流程藏在 for 循环 + `if message.tool_calls` + try/except 里，拓扑固定为 LLM↔工具单向循环。要加分支、重试、路由只能往里塞 if/else，流程和数据搅在一起。LangGraph：节点管计算、边声明下一步去哪、State 管数据，流程在构建期就声明好——可校验、可可视化（draw_mermaid）、可换拓扑不改节点。
+week04 的 `AgentLoop.run()`里，流程藏在 for 循环 + `if message.tool_calls` + try/except 里，拓扑固定为 LLM↔工具单向循环。要加分支、重试、路由只能往里塞 if/else，流程和数据搅在一起。
+
+LangGraph：节点管计算、边声明下一步去哪、State 管数据，流程在构建期就声明好——可校验、可视化、可换拓扑不改节点。
 
 ### 四概念与 week04 手写实现的对应
 
@@ -101,3 +103,7 @@ prompt_tokens 每轮线性上涨（301→2084）：整个 messages 每圈重发�
 ### 消息合并的落点
 
 messages 字段的 Reducer 是 add_messages：按消息 id 追加、同 id 替换——Day 3 学的 Reducer 在真实 Agent 里的位置。
+
+## Day 6：多轮对话的记忆真相
+
+invoke() 本身不跨调用持久化任何状态。第二次 invoke 的「记忆」完全来自手动把第一次的 `result['messages']` 追加新 HumanMessage 后整体传入——实测「我是谁」能答对小明，靠的是 4 条完整消息重新进图。跨调用自动记忆（存哪/存成什么/用什么 key 找回）是 week06 Checkpointer + thread_id 的事。

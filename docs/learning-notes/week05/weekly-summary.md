@@ -18,8 +18,13 @@
 
 ### 遗留清单
 
-- [ ] pyproject 注册 markers = ["integration: 需要真实 API 的集成测试"]，消除 UnknownMarkWarning
-- [ ] 日常跑测试带 -m "not integration"，别重复烧 API
 - [ ] README 十节补齐（执行流程图可用手绘实验 B）
+
 - [ ] 手动实验落袋：多轮对话（手动传完整 messages）/ 工具参数异常（字符串加法）/ API 异常（错 key）——已做的把现象补进 problems.md
-- [ ] config.py 引号风格统一（ruff E/F/I）
+
+## 考核收尾（Day 6 晚）
+
+- 知识考核：优秀（90+/100）。Q3 裸 list=覆盖确认；Q5 对照表 9 行补齐（注意 run()→invoke 别重复写）；Q6 invoke 测完整工具层补齐。
+- 手动实验：多轮对话 ✅ / 工具参数异常 ✅（语义拒绝+幻觉语义）/ API 异常 ✅（pydantic 第零层拦截，未达 401）——细节见 problems.md #4、#5。
+- 遗留清单更新：README ✅ 已写完；手动实验 ✅ 已做；仍待：markers 注册、config 引号统一、`git commit`。
+- 关账条件：上面三件小事完成 + commit 后，第 5 周正式关账，最终评分定档。

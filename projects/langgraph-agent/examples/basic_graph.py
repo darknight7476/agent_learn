@@ -1,7 +1,8 @@
 import operator
+from typing import Annotated
+
+from langgraph.graph import END, START, StateGraph
 from typing_extensions import TypedDict
-from langgraph.graph import StateGraph, START, END
-from typing_extensions import Annotated
 
 
 # 定义 State(TypedDict)，一个 message: str 字段

@@ -21,7 +21,7 @@
 - graph.py：build_graph() 封装；START→chatbot→tools_condition→tools→chatbot 回边
 - tests：路由（tools_condition 直测，不烧 API）/ 图结构 / 工具单元测试；集成测试带 integration 标记
 
-手写↔框架对照表（README 第 9 节素材）：
+手写↔框架对照表：
 
 | week04 手写 | week05 LangGraph |
 | --- | --- |
@@ -34,3 +34,10 @@
 | append_message | add_messages Reducer |
 | max_steps | recursion_limit（非等价：业务兜底 ≠ 运行时硬停） |
 | （无对应物） | compile 构建期校验——框架多出的一层 |
+
+## Day 6 晚：手动实验与考核收尾
+
+- 多轮对话：第二问「我是谁」答对小明——机制是手动把第一轮 `result['messages']` + 新 HumanMessage 整体传入（invoke 无记忆）
+- 工具参数异常：语义不匹配请求被模型拒绝（未编造调用），但幻觉了工具语义（见 problems.md #5）
+- API 异常：实测死在 pydantic 配置校验层（model=None / api_key=int），未达 401（见 problems.md #4）
+- README 十节已补齐（含 mermaid 流程图与 9 行对照表）

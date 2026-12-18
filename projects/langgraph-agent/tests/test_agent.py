@@ -1,6 +1,7 @@
-from langchain_core.messages import HumanMessage
-from src.langgraph_agent.graph import build_graph
 import pytest
+from langchain_core.messages import HumanMessage
+
+from src.langgraph_agent.graph import build_graph
 
 
 @pytest.mark.integration
