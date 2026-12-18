@@ -13,5 +13,4 @@ agent = Agent()
 # print(agent.run('搜索项目中包含 FastAPI 的文件'))
 # print(agent.run('你好，介绍自己'))
 # print(agent.run('计算 100+200 再乘 3'))
-print(agent.run('查询广州天气'))
-
+print(agent.run("查询广州天气"))

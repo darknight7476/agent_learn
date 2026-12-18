@@ -1,0 +1,35 @@
+[project]
+name = "langgraph-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "darknight7476", email = "3460331916@qq.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "langchain-openai>=1.8.10",
+    "langgraph>=1.3.4",
+    "python-dotenv>=1.2.4",
+]
+
+[project.scripts]
+langgraph-agent = "langgraph_agent:main"
+
+[build-system]
+requires = ["uv_build>=0.13.9,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+markers = ["integration: 需要真实 API 的集成测试"]
+
+
+[dependency-groups]
+dev = [
+    "ipython>=9.19.1",
+    "pytest>=9.2.0",
+]

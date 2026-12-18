@@ -23,9 +23,9 @@ def div(a: float, b: float):
 def calculator(operation: str, a: float, b: float):
     way = {
         "add": add,
-        'sub': sub,
-        'mul': mul,
-        'div': div,
+        "sub": sub,
+        "mul": mul,
+        "div": div,
     }
     if operation not in way:
         raise ValueError(f"不支持的运算: {operation}")

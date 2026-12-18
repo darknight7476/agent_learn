@@ -3,8 +3,9 @@ class AgentState:
         # messages 初始为 [user 消息]; tools 存菜单快照
         # current_step = 0; tool_calls_history = []
         self.messages = [
-            {'role': 'user',
-             'content': user_input,
+            {
+                "role": "user",
+                "content": user_input,
             }
         ]
         self.tools = tools
@@ -19,10 +20,10 @@ class AgentState:
         # 工具调用记录(name/参数/结果/轮次)
         self.tool_calls_history.append(
             {
-                'name': name,
-                'args': args,
-                'result': result,
-                'step': self.current_step,
+                "name": name,
+                "args": args,
+                "result": result,
+                "step": self.current_step,
             }
         )
 
