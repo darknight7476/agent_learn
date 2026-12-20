@@ -141,3 +141,70 @@ State 里只能放可序列化的数据。文件句柄、连接对象、自定�
 
 **边界校验一次**（API 入口，user_id 来自认证 + thread 归属校验）→ **高危动作前再查一次**（不可逆操作，防 State 被中途改）→ **中间节点信任 State**。
 
+### 中断
+
+中断允许图在`interrupt`暂停，`interrupt`的返回值`command`提供，是动态断点
+
+- **检查点记录暂停位置：**检查点器保存精确图状态，即使图处于错误状态也能稍后恢复
+- **thread_id 是状态指针：**通过 config={"configurable": {"thread_id": ...}} 指定要加载的状态
+- **流式接口公开中断：**使用事件流时，interrupt() 的载荷位于 stream.interrupts；运行暂停时 stream.interrupted 为 True
+
+使用 `interrupt` 需要：
+
+1. 用于持久化图状态的**检查点器**
+2. 配置中的**线程 ID**，用于确定恢复哪个状态。
+3. 在需要暂停的位置调用 `interrupt()`；载荷必须可 JSON 序列化。
+
+调用` interrupt` 后会发生以下过程：
+
+- 图在 `interrupt` 调用处暂停。
+- 检查点器保存状态。
+- 事件流把载荷放在` stream.interrupts`；默认` invoke() `API 则放在` __interrupt__ `中。
+- 图无限期等待恢复响应。
+- 恢复值传回节点，成为` interrupt() `的返回值。
+- 恢复中断
+
+恢复执行时注意：
+
+- 必须使用触发中断时相同的线程 ID。
+- `Command(resume=...)` 的值会成为 `interrupt` 的返回值。
+- 恢复时节点从头重新执行，因此 `interrupt` 之前的代码也会再次运行。
+- 恢复值可以是任意 JSON 可序列化值。
+## Day 4：Interrupt 与 Human-in-the-loop
+
+### 为什么需要人工介入
+
+Agent 一旦能改数据库、发邮件、扣款，就存在不可逆操作。典型流程：用户提任务 → Agent 生成方案 → interrupt 暂停 → 人工审批 → 批准走 execute / 拒绝走 rejected；决策通过 Command(resume=...) 传回。
+
+### interrupt() 的两种行为（源码证据）
+
+interrupt() 每次被调用时先查 scratchpad 里有没有 resume 值（types.py L1095-1109）：
+- 有 → return validated（L1101）——恢复路径
+- 没有 → raise GraphInterrupt（L1111）——暂停路径
+
+**同一个函数两种行为**：第一次执行抛异常暂停，恢复后重入同一节点时直接返回人工输入——这就是“resume payload 变成 interrupt() 的返回值”的源码级解释。
+
+### 恢复时节点从头重跑
+
+Checkpointer 只存 super-step 边界的 State 快照，不存执行现场（Python 调用栈、函数执行到第几行、局部变量）。所以“从中间恢复”的恢复点根本不存在，唯一办法是节点从头重跑。铁律：**interrupt() 之前不能放没有幂等保护的外部副作用**（扣款、发邮件、写不可重复记录）。
+
+### 关键概念表
+
+| 概念 | 作用 |
+| --- | --- |
+| Human-in-the-loop | 人工参与 Agent 执行 |
+| Interrupt | 暂停 Graph（抛 GraphInterrupt） |
+| Resume | 恢复 Graph（Command(resume=...)） |
+| Approval / Rejection | 人工批准 / 拒绝 |
+| Checkpoint | 保存暂停时的状态（含中断待办） |
+
+### 预习四题结论
+
+1. 为什么必须从头重跑：执行现场不在 checkpoint 里；resume 值通过 scratchpad 作为 interrupt() 的返回值交回。
+2. 框架停在函数中间：靠**异常**（GraphInterrupt）——与 checkpoint 写入时机吻合（异常被循环捕获后写入含“中断待办”的快照再返回）。
+3. bool() 转换隐患：`bool("false") == True`、`bool("0") == True`——客户端可控输入 + truthy 强转 = 意外批准不可逆操作。修法：Pydantic StrictBool 严格校验（interrupt 的 response_schema 参数是现成挂点，底层 _validate_resume L1099）。
+4. 等 3 小时还能恢复：SQLite 落盘 + **原 thread_id**（持久化指针）。InMemorySaver 同进程能恢复但重启不行，真正验收必须 SQLite。
+
+### HITL 流程图
+
+invoke → 节点执行 → interrupt() → 抛 GraphInterrupt → Checkpoint 保存待办 → invoke 返回 __interrupt__ → 人工审核 → Command(resume=...) → 重入节点从头跑 → interrupt() 返回人工输入 → 条件分支 execute / rejected → END。
