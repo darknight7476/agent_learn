@@ -54,3 +54,13 @@ SimpleMemory ↔ Checkpointer 对照：
 
 源码/工具类沉淀：pytest 9.2 配置表复数写法（[tools.pytest.ini_options]），根因行号 findpaths.py:160——见 problems.md #4。
 
+
+## Day 5：人工审批节点与恢复执行
+
+- [state.py](../../../projects/langgraph-agent/app/agent/state.py)：新增 task/plan/approved( bool|None )/task_status/task_result
+- [nodes.py](../../../projects/langgraph-agent/app/agent/nodes.py)：plan_node / approval_node（interrupt + ApprovalDecision StrictBool）/ execute_node / rejected_node
+- [graph.py](../../../projects/langgraph-agent/app/agent/graph.py)：build_task_graph() + route_approval 条件边（pass→execute / fail→rejected）
+- [test_interrupt.py](../../../projects/langgraph-agent/tests/test_interrupt.py)：批准 / 拒绝 / 非法输入（ValidationError，失败后可重新回答）
+- [interrupt_demo.py](../../../projects/langgraph-agent/examples/interrupt_demo.py)：批准与拒绝两条路径的演示（两个 thread）
+
+量化验收：pytest 9 passed in 4.62s（venv，零警告）；非法 resume 被拦且状态不变（approved=None），重新 resume True 成功。
