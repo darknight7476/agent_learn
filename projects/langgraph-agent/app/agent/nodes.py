@@ -1,6 +1,6 @@
-from src.langgraph_agent.config import llm
-from src.langgraph_agent.state import State
-from src.langgraph_agent.tools import tools
+from app.core.config import llm
+from app.agent.state import State
+from app.agent.tools import tools
 
 
 def chatbot(state: State):

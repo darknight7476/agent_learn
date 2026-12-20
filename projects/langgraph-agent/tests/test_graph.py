@@ -1,4 +1,4 @@
-from src.langgraph_agent.graph import build_graph
+from app.agent.graph import build_graph
 
 
 def test_graph():

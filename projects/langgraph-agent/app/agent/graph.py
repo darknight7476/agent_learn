@@ -1,9 +1,9 @@
 from langgraph.graph import START, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
-from src.langgraph_agent.nodes import chatbot
-from src.langgraph_agent.state import State
-from src.langgraph_agent.tools import tools
+from app.agent.nodes import chatbot
+from app.agent.state import State
+from app.agent.tools import tools
 
 
 def build_graph():

@@ -10,6 +10,7 @@ requires-python = ">=3.11"
 dependencies = [
     "langchain-openai>=1.8.10",
     "langgraph>=1.3.4",
+    "langgraph-checkpoint-sqlite>=3.2.0",
     "python-dotenv>=1.2.4",
 ]
 
@@ -24,7 +25,7 @@ build-backend = "uv_build"
 package = false
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["."]
 markers = ["integration: 需要真实 API 的集成测试"]
 
 
@@ -32,4 +33,5 @@ markers = ["integration: 需要真实 API 的集成测试"]
 dev = [
     "ipython>=9.19.1",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
 ]
