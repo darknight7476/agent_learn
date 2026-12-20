@@ -203,3 +203,63 @@ Checkpointer 只存 super-step 边界的 State 快照，不存执行现场（Pyt
 2. 框架停在函数中间：靠**异常**（GraphInterrupt）——与 checkpoint 写入时机吻合（异常被循环捕获后写入含“中断待办”的快照再返回）。
 3. bool() 转换隐患：`bool("false") == True`、`bool("0") == True`——客户端可控输入 + truthy 强转 = 意外批准不可逆操作。修法：Pydantic StrictBool 严格校验（interrupt 的 response_schema 参数是现成挂点，底层 _validate_resume L1099）。
 4. 等 3 小时还能恢复：SQLite 落盘 + **原 thread_id**（持久化指针）。InMemorySaver 同进程能恢复但重启不行，真正验收必须 SQLite。
+### Day 4 收尾三问
+
+**Q1 同一个节点里两个 interrupt() 怎么对上号？**
+
+- 两个 interrupt() 各拿一个独立 id：`_interrupt_id(checkpoint_ns, len(scratchpad.resume))`（types.py L1115-1117）——节点内第一个是 0、第二个是 1。
+- 恢复时取值还有一层：`idx = scratchpad.interrupt_counter()`（L1094）记录当前是第几个 interrupt，按 `scratchpad.resume[idx]` 顺序消费（L1096-1101）；id 是对外标识，多节点/多任务同时挂起时 `Command(resume={interrupt_id: value})` 用 id 定向投喂。
+- 口诀：**一对多按顺序（idx），跨任务按 id**。
+
+**Q2 resume 传错 thread_id 会怎样？——实测：不会恢复任何任务，而是静默新建一个暂停线程**
+
+实测（同一张图，t1 已暂停）：
+
+| 操作 | 结果 |
+| --- | --- |
+| resume t1（正确） | 恢复，x = True |
+| resume t2（错误 thread） | 返回 `{'__interrupt__': [Interrupt(id=新id...)]}`，t2 从零开始跑又停住 |
+| resume t3（不存在） | 同上 |
+
+- 机制：恢复时靠 thread_id 调 `get_tuple` 查 checkpoint——t2/t3 查不到 → 没有待办中断 → Command(resume) 的 resume 值没有匹配对象 → 该线程按全新执行处理，节点跑起来又撞上 interrupt() 再次暂停（新 id、新待办）。
+- 后果：原 t1 仍停在审批点、未被操作；人以为批准了，实际批准被静默丢弃，任务永远挂起，**没有任何报错**。
+- 反过来说：**不存在传错 thread_id 意外恢复/篡改别人任务**（隔离是键级的）；但“静默新建暂停线程”是 UX/运维坑，Day 6 错误恢复测试要断言：resume 错 thread → 原 thread 仍 waiting_approval + 新 thread 处于 interrupt。
+
+**Q3 为什么用 StrictBool 而不是 bool？**
+
+实测（同一份输入灌给两个 Pydantic 模型）：
+
+| 输入 | Pydantic `bool`（lax） | Pydantic `StrictBool` |
+| --- | --- | --- |
+| `"false"` | 强转成 False（接受！） | ValidationError |
+| `"0"` | 强转成 False | ValidationError |
+| `"no"` | 强转成 False | ValidationError |
+| `0` | 强转成 False | ValidationError |
+| `False` | False | False |
+| `"true"` | 强转成 True | ValidationError |
+
+- 别混淆：Python 内置 `bool("false") == True`（truthy 字符串）——这是内置 `bool()` 的规则，不是 Pydantic 的。Pydantic `bool` 会做宽松强转，`"false"`、`"no"`、`"0"` 都能混过去——对审批字段来说很危险；`StrictBool` 只接受真正的 JSON 布尔值。
+- 拦截位置：恢复时节点重跑、`interrupt()` 内部的 `_validate_resume(adapter, v)`（L1099/L1106）——不在 API 入口，但比节点继续执行更早。
+- docstring 原文：校验失败时 **Nothing is saved, so the interrupt can be answered again**（`is_invalid_resume` 标识这种情况）——线程仍可重新恢复。
+## Day 5：人工审批节点与恢复执行
+
+### 四节点工作流
+
+START → plan → approval → 条件边 route_approval →（approved=True）execute → END；
+（approved=False/None）rejected → END。pass/fail 映射在 add_conditional_edges 的 dict 里。
+
+### State 三态与状态枚举
+
+- approved: None=未审批 / True=批准 / False=拒绝
+- task_status: pending → waiting_approval → completed / rejected
+
+### 审批节点要点
+
+- ApprovalDecision(BaseModel): approved: StrictBool——拦截客户端字符串（"false" 被 ValidationError 拒绝）
+- interrupt(payload, response_schema=ApprovalDecision)：payload 含 type/task/plan/message；response_schema 触发框架 _validate_resume
+- 批准/拒绝用 `Command(resume={'approved': bool})`；恢复时节点从头重跑，interrupt() 返回校验后的 ApprovalDecision 对象
+
+### 设计结论
+
+- 聊天与任务当前共用一个 State 可行（不同图各自只读自己用到的字段）；若未来耦合增大再拆 ChatState/TaskState。
+- 拒绝 ≠ 执行失败：rejected 是人工决策的正常终态，failed 留给节点异常/超时等工程失败；状态枚举保持分开，API 层可统一映射“未成功”。

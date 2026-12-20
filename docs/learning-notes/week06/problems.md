@@ -79,3 +79,36 @@
 - 原因：Command 的 update 字段是改 State 的，resume 才是恢复中断的——混了两个字段。
 - 根因：types.py L1095-1109——interrupt() 先查 scratchpad.resume：有 → return validated；没有 → raise GraphInterrupt（L1111）。同一个函数两种行为。
 - 教训：Command(resume=x) 恢复中断；Command(update=x) 改 State 后继续。
+## Day 4 收尾：三道问题的批改
+
+### 1. 多个 interrupt 的匹配：✅ 方向对，补机制
+
+- 现象：答“两个中断会创建 2 个不同的 id”，对。
+- 补充：恢复取值按 idx 顺序消费（scratchpad.resume[idx]），id 用于跨任务定向 resume。
+
+### 2. ❌ 错 thread_id resume：“图会从头开始跑”——实测是静默新建暂停线程
+
+- 现象：resume 用 t2/t3（不存在/错误的 thread），不报错，返回新的 `__interrupt__`；原 t1 仍停在审批点。
+- 原因：get_tuple 按 thread_id 查 checkpoint 查不到 → 没有待办中断 → resume 值没有匹配对象 → 全新执行又撞 interrupt() 再暂停。
+- 教训：**错 thread_id ≠ 报错**；真实风险是“任务永远挂起、人以为批准了”。Day 6 测试断言：原 thread 仍 waiting_approval + 新 thread 处于 interrupt。
+
+### 3. ⚠️ 拦截位置对，理由错：混淆 Python bool() 与 Pydantic bool
+
+- 错因：答“普通 bool 只有 int 0 才能判 false”——那是 Python 内置 `bool()` 的规则；Pydantic 的 lax `bool` 会把 `"false"`、`"no"`、`"0"`、`0` 全强转成 False 并接受。
+- 正确：用 `StrictBool` 只接受真正的 JSON 布尔值；其它一律 ValidationError（L1099/L1106 的 `_validate_resume`）。
+- 附带：失败时 nothing is saved，可重新回答（`is_invalid_resume`）。
+
+## Day 5：人工审批实现
+
+### 1. test 用 except Exception 吞异常
+
+- 现象：try/except 包住非法 resume，没断言异常类型和失败后状态；第一次 invoke 的 __interrupt__ 也没断言。
+- 修法：pytest.raises(ValidationError) + get_state 断言 approved is None + 再 resume True 断言 completed；加 assert result['__interrupt__'] is not None。
+- 教训：异常测试要断言具体异常类型 + 副作用未发生（get_state 验证 nothing saved）。
+
+### 2. 状态命名不一致 waiting_approved vs waiting_approval
+
+- 现象：plan_node 写了 waiting_approved，计划是 waiting_approval。
+- 修法：统一 waiting_approval，测试断言一起对齐。
+- 教训：状态枚举先定再写，避免不同文件各写各的。
+

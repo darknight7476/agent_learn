@@ -87,3 +87,10 @@ interrupt() 每次调用先查 scratchpad 里有没有 resume 值：
 ## 数据流一句话
 
 `Command(resume=x)` → 写入 checkpoint 的 RESUME 通道 → 节点从头重跑 → interrupt() 读 scratchpad.resume → 返回 x → 节点继续；没有 resume → 抛 GraphInterrupt → 循环捕获 → 写“中断待办”快照 → invoke 返回 __interrupt__。
+## 四、interrupt id 与恢复匹配
+
+- `_interrupt_id(checkpoint_ns, len(scratchpad.resume))`（types.py L1115-1117）：节点内中断序号即 id 的一部分；首个中断 idx=0。
+- `idx = scratchpad.interrupt_counter()`（L1094）；取值 `scratchpad.resume[idx]`（L1096-1101）——同节点多个中断按调用顺序消费。
+- 跨任务/多挂起时：`Command(resume={interrupt_id: value})` 按 id 定向。
+- 错 thread_id 实测（InMemorySaver，t1 已暂停）：resume t2/t3 → 返回新的 `__interrupt__`（新线程从头执行又停在 interrupt），t1 不受影响、无报错。
+- `Command(resume=...)` 在无待办中断的线程上不匹配任何调用 → resume 值被静默丢弃（无匹配对象）。

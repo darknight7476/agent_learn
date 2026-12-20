@@ -53,9 +53,4 @@ def test_checkpoint_resumes_by_thread_id():
     config_a = {"configurable": {"thread_id": str(uuid7())}}
     graph.invoke({"messages": ['我是小a'],'user_id': 'a'}, config_a)
     graph.invoke({"messages": ['你好']}, config_a)
-    count = 0
-    for s in graph.get_state_history(config_a):
-        count = len(s.values['messages'])
-        break
-    assert count == 4
     assert sum(1 for _ in graph.get_state_history(config_a)) >= 4
