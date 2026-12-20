@@ -62,3 +62,28 @@ jsonplus.py L109 官方警告：msgpack 反序列化可能触发代码执行，�
 ## 明确不读的部分
 
 SqliteSaver/PostgresSaver 实现（Day 6 换 SQLite 时再读）、encrypted.py（加密序列化器，知道存在即可）、BaseCheckpointSaver 的异步方法族（ainvoke 相关，等 AsyncSqliteSaver 一起）。
+## 三、Interrupt 与 Command
+
+方法：锚点定位 → 读上下文 → 用实测行为对照。
+
+## 阅读锚点
+
+| 符号 | 位置 | 说明 |
+| --- | --- | --- |
+| class Command | types.py L906 | 控制指令：resume（恢复中断）/ update（改 State） |
+| Command.resume 字段 | types.py L930 | `resume: dict[str, Any] | Any | None = None` |
+| _validate_resume | types.py L1099 | 框架内置 resume 校验（response_schema 挂点） |
+| scratchpad.resume | types.py L1096 | 恢复值的运输容器（存在则 return） |
+| raise GraphInterrupt | types.py L1111 | 无 resume 才暂停 |
+
+## 机制
+
+interrupt() 每次调用先查 scratchpad 里有没有 resume 值：
+- L1096-1101：有 → `return validated`（恢复路径，验证后的 resume 值作为返回值）
+- L1102-1109：无 → 取 null resume，没有 → L1111 `raise GraphInterrupt((Interrupt(...),))`（暂停路径）
+
+两行结论：**第一次执行抛异常暂停，恢复后重入同一节点时 interrupt() 直接返回人工输入**——这就是文档“resume payload becomes the return value of interrupt() inside the node”的源码级解释。
+
+## 数据流一句话
+
+`Command(resume=x)` → 写入 checkpoint 的 RESUME 通道 → 节点从头重跑 → interrupt() 读 scratchpad.resume → 返回 x → 节点继续；没有 resume → 抛 GraphInterrupt → 循环捕获 → 写“中断待办”快照 → invoke 返回 __interrupt__。

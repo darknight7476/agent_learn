@@ -71,3 +71,11 @@
 
 - 版本升级是配置语义的隐形杀手：升级后所有「看起来生效的配置」都值得用一条命令验证（如 --markers）。
 
+## Day 4：Interrupt 理论批改
+
+### 1. 锚点正确但机制答错：resume vs update
+
+- 现象：问“resume payload 怎么变 interrupt() 返回值”，答“update”。
+- 原因：Command 的 update 字段是改 State 的，resume 才是恢复中断的——混了两个字段。
+- 根因：types.py L1095-1109——interrupt() 先查 scratchpad.resume：有 → return validated；没有 → raise GraphInterrupt（L1111）。同一个函数两种行为。
+- 教训：Command(resume=x) 恢复中断；Command(update=x) 改 State 后继续。
