@@ -64,3 +64,13 @@ SimpleMemory ↔ Checkpointer 对照：
 - [interrupt_demo.py](../../../projects/langgraph-agent/examples/interrupt_demo.py)：批准与拒绝两条路径的演示（两个 thread）
 
 量化验收：pytest 9 passed in 4.62s（venv，零警告）；非法 resume 被拦且状态不变（approved=None），重新 resume True 成功。
+
+## Day 6：SQLite 持久化、多用户隔离与异常测试
+
+- [task_service.py](../../../projects/langgraph-agent/app/agent/task_service.py)：TaskService（create_task / get_task / decide + `_owners` 权限层）
+- [sqlite_restart_demo_create.py](../../../projects/langgraph-agent/examples/sqlite_restart_demo_create.py)：进程 1，建 thread 1/2 到中断
+- [sqlite_restart_demo_restart.py](../../../projects/langgraph-agent/examples/sqlite_restart_demo_restart.py)：进程 2，同 db + 同 thread_id 恢复（thread1 拒绝→rejected，thread2 批准→completed）
+- [test_multi_user.py](../../../projects/langgraph-agent/tests/test_multi_user.py)：多 thread 隔离 + TaskService 权限（越权 get/decide PermissionError、owner 批/拒）+ Day3 帧数 >=4
+- [test_interrupt.py](../../../projects/langgraph-agent/tests/test_interrupt.py)：批准 / 拒绝 / 非法输入 ValidationError / 错 thread 状态不变 / 完成后重复提交
+- 数据库落盘证据：data/checkpoints.db 45,056 字节；checkpoints 11 行、writes 39 行（sqlite 查询）
+- 量化验收：pytest 11 passed in 6.62s

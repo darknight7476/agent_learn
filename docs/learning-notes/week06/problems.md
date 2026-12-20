@@ -112,3 +112,40 @@
 - 修法：统一 waiting_approval，测试断言一起对齐。
 - 教训：状态枚举先定再写，避免不同文件各写各的。
 
+
+## Day 6：持久化、隔离与异常测试
+
+### 1. sqlite3.OperationalError: unable to open database file
+
+- 现象：`SqliteSaver.from_conn_string("data/checkpoints.db")` 连接失败。
+- 原因：① SQLite 不会自动创建父目录（data/ 不存在）；② 相对路径按 cwd 解析（从 examples 跑 `../data/...` 才成立，从项目根跑就指到 projects/data/）。
+- 解决：先创建 data/ 目录；脚本用 `Path(__file__)` 基准拼 db 路径；确认运行 cwd。
+- 教训：与 Day 2 `open("../README.md")` 完全同类——路径永远看 cwd，不看脚本位置。
+
+### 2. 测试断言写错对象 config_a → config_b
+
+- 现象：`taskservice.decide('2','2',False)` 后断言 `graph.get_state(config=config_a)... == 'rejected'`，实际 config_a 已 completed。
+- 原因：复制粘贴改漏了 config 变量。
+- 教训：多用户/多线程测试里每个断言都问一句“这个 config 是谁的”。
+
+### 3. 错 thread 测试依赖 KeyError
+
+- 现象：`with pytest.raises(KeyError)` 测错 thread_id 恢复——实际 KeyError 来自新线程 plan_node 读 `state['task']` 缺键，不是框架“线程不存在”的明确错误；若 plan_node 用 `.get()` 就会变行为。
+- 修法：改为断言状态不变（原 thread 仍 waiting_approval、approved None、interrupts=1；目标 thread 未 completed；原 thread 仍可恢复 completed）；`assert exp.type is ...` / 未用的 exc_info 删除。
+- 实测记录：错 thread resume → KeyError: 'task'；原 thread 不变；新 thread 留下 partial checkpoint（values {'messages': []}, next=('plan',)）；而已存在且暂停的 thread 直接 resume 会成功 → completed（说明权限必须在服务层）。
+- 教训：断言业务结果（状态不变），别断言实现细节的异常类型。
+
+### 4. create_task 初始 State 缺字段
+
+- 修复了 approved=None；仍建议补 plan=""、task_status="pending"、task_result=""——否则完成后才能读到的 task_result 在创建后查询会 KeyError。
+
+### 5. 权限层 _owners 是内存态
+
+- 进程重启后权限层丢失：get_task KeyError；create_task 可能把已有 checkpoint 的 thread 分配给新用户。
+- 当前教学演示可接受，生产需落库（任务表 owner 字段）
+
+## 经验沉淀
+
+- 安全边界永远在服务层：raw graph 只认 thread_id，恢复/读取别人的 thread 完全可行。
+- 测试断言业务状态，不断言偶然异常；每个断言先问“如果行为错了，它会挂吗”。
+- 环境/路径类坑本周反复出现：conda vs venv、PyCharm 解释器、cwd 相对路径、data/ 目录不存在——统一运行方式（uv run / .venv）后一次性消掉。

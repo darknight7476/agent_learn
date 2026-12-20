@@ -263,3 +263,35 @@ START → plan → approval → 条件边 route_approval →（approved=True）e
 
 - 聊天与任务当前共用一个 State 可行（不同图各自只读自己用到的字段）；若未来耦合增大再拆 ChatState/TaskState。
 - 拒绝 ≠ 执行失败：rejected 是人工决策的正常终态，failed 留给节点异常/超时等工程失败；状态枚举保持分开，API 层可统一映射“未成功”。
+## Day 6：SQLite 持久化与多用户隔离
+
+### SqliteSaver 与 with 作用域
+
+- `SqliteSaver.from_conn_string("data/checkpoints.db")` 是上下文管理器：进入时建连接、退出时关闭；graph 的整个使用必须在 with 内，否则写入时报 `sqlite3.ProgrammingError: Cannot operate on a closed database`。
+- SQLite 不会创建父目录：`data/` 必须先存在（`mkdir`）；路径用脚本位置基准（`Path(__file__).resolve().parents[1] / "data" / ...`），别依赖 cwd。
+
+### 两次独立进程重启恢复
+
+- 进程 1（create）：invoke 初始 State → 停在 approval interrupt → 打印 `__interrupt__` → 退出；
+- 进程 2（restart）：新进程重新建 SqliteSaver（同 db 路径）+ 重新 build 图 + 同 thread_id → `Command(resume=...)` 恢复，不重传初始 State；
+- 实测 data/checkpoints.db 45,056 字节，`checkpoints` 表 11 行、`writes` 表 39 行；thread1 拒绝 → rejected、thread2 批准 → completed。
+
+### 多用户隔离
+
+- thread_id 唯一 ≠ 权限隔离：raw graph 只认 thread_id——若知道别人暂停中的 thread_id，直接 `graph.invoke(Command(resume=...), config)` 会恢复别人任务（实测 thread2 直接 resume → completed）。
+- TaskService：`_owners` 映射 thread_id → user_id；create_task 登记并初始化；get_task / decide 先校验 owner，不匹配 raise PermissionError。
+- 错/不存在 thread_id 直连 raw graph resume：从 START 新跑，plan_node 读 `state['task']` 抛 KeyError（偶然实现细节）；原 thread 状态不变（next=('approval',)、waiting_approval、interrupts=1），但新 thread 留下半截 checkpoint（values {'messages': []}、next=('plan',)）。
+- 已知限制：`_owners` 是内存 dict，重启丢失；生产需持久化（DB 任务表 / 任务 owner 字段）。
+- 校验分层：边界（服务/API）校验 owner；高危节点再查；中间节点信任 State。
+
+### 异常测试矩阵
+
+| 场景 | 预期 |
+| --- | --- |
+| 批准 resume | completed |
+| 拒绝 resume | rejected |
+| 非法审批 `"false"` | pydantic ValidationError，state 不变可重答 |
+| 完成后重复提交 resume | 仍 completed（终态不变） |
+| 错/不存在 thread_id resume | 原 thread 状态不变、目标未恢复、原 thread 仍可恢复 |
+| 跨用户 get_task / decide | PermissionError，对方状态不变 |
+| 多 thread 隔离 / 帧数 | 互不污染；同 thread 两次 invoke `get_state_history` 帧数 >= 4 |
