@@ -1,6 +1,6 @@
 # 自己实现的功能和代码
 
-## Day 1：SimpleMemory 多线程对话历史模拟（examples/simple_memory.py）
+## Day 1：SimpleMemory 多线程对话历史模拟
 
 - [simple_memory.py](../../../projects/langgraph-agent/examples/simple_memory.py)：Python 字典模拟对话历史，先于 LangGraph 理解记忆机制
 
@@ -27,3 +27,19 @@ SimpleMemory ↔ Checkpointer 对照：
 | （无对应物） | thread_id 定位 + 时间旅行 |
 
 局限（Day 1 验收结论）：并发读改写不安全、无持久化、无上限——正好是本周 Checkpointer 要解决的三件事。
+## Day 2：Checkpoint 实测（examples/checkpoint_demo.py）
+
+- [checkpoint_demo.py](../../../projects/langgraph-agent/examples/checkpoint_demo.py)：InMemorySaver + 五实验（get_state / history / Replay / Fork / 序列化报错），节点内 print 做探针
+
+实验结论：
+
+1. get_state：最新 commit，next=() 即 END
+2. get_state_history：倒序时间线；输入快照在倒数第二帧，最底是空快照 {} + ('__start__',)
+3. Replay：从 ['start','A'] 帧恢复，探针只响 node_b——之前不重跑、之后全重跑
+4. Fork：update_state + invoke 产生新分支，旧帧全部共存（历史只增不减）
+5. 文件句柄进 State：炸在 put_writes 序列化层，TypeError: Type is not msgpack serializable: _io.TextIOWrapper；节点本身无错
+
+探针技巧：节点里 print 是观察「谁重跑了」的最小探针，比看日志直接。
+
+源码阅读：见 source-code-reading.md（langgraph-checkpoint 4.4.1 三问）。
+

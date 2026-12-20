@@ -31,7 +31,7 @@
 
 注意：Store 的 namespace 如果放 thread_id 而不是 user_id，就退化成 thread 级存储，Store 的意义尽失。
 
-## Day 1：SimpleMemory 实验沉淀（examples/simple_memory.py）
+## Day 1：SimpleMemory 实验
 
 ### SimpleMemory 与 Checkpointer 的三个差距
 
@@ -44,15 +44,87 @@
 - CPython 的 `list.append` 因 GIL 单次调用是原子的，纯追加没那么容易坏；真正的坑是「读—改—写」组合操作和无上限增长。
 - 返回切片（`result[-n:]`）是新列表，保住封装；直接 return 内部 list 是交出引用，调用方能污染内部状态——这是 LangGraph 节点返回新对象而不是原地改的原理预演。
 
-### 两个 Python 陷阱（实验中亲手撞到）
+### 两个 Python 陷阱
 
 1. `result[-0:] == result[0:]` 返回**全部**——「最近 0 条」必须提前返回 `[]`，不能靠切片。
 2. `defaultdict(list)` 读不存在的键会静默创建空列表：typo 的 thread_id 不报错反而造出幽灵线程。读操作用 `.get(thread_id, [])`，写操作继续依赖 defaultdict 自动创建——一个类里两种访问策略是有意的不对称。
 
-### Day 1 总结题结论
+### Day 1 总结
 
 1. Memory 和 State：State 是 schema + 当前值（一条 thread 的现场），Memory 是能力的统称；短期记忆的实现载体就是「State + Checkpointer」。
 2. thread_id：定位一条独立的 Checkpoint 序列；同一 thread_id 才能续话/恢复暂停任务。
 3. 短期 vs 长期：thread 内快照 vs 跨 thread 偏好（Checkpointer vs Store）。
 4. 字典里的历史程序重启即丢 → 需要落盘的 Checkpointer。
 5. 跨会话记住用户偏好 → Store（namespace 按 user 设计）。
+
+
+
+### Checkpointers
+
+使用持久执行需要注意任务设计要求满足一致性(重复运行的整个流程一致)和幂等(重复运行的结果一致)，所有的非确定性任务都要被`@task`装饰器修饰或者放在节点函数当中
+
+`Langgraph`支持三种持久化方式：
+
+- 'exit'
+  - 只在图执行完毕时持久化，中间节点不会保存
+- 'async'
+  - 再执行下一步的同时异步持久化，但是进程在执行期间崩溃可能不会写入
+- 'sync'
+  - 在开始下一步之前同步持久化
+
+将节点内的任务用`@task`拆分会比拆成多个节点效果更好
+
+- 如果使用`StateGraph`，起点是执行停止的[**节点**](https://langchain-doc.cn/v1/python/langgraph/graph-api#nodes)的开始。
+- 如果您在节点内进行子图调用，起点将是调用被暂停的子图的**父**节点。在子图内部，起点将是执行停止的特定[**节点**](https://langchain-doc.cn/v1/python/langgraph/graph-api#nodes)。
+- 如果您使用Functional API，起点是执行停止的[**入口点**](https://langchain-doc.cn/v1/python/langgraph/functional-api#entrypoint)的开始
+
+### time travel
+
+![Replay](./assets/re_play.png)
+
+- 重放：从之前的检查点重新执行
+  - 会重新执行节点而不只是读取缓存
+
+![Fork](./assets/checkpoints_full_story.jpg)
+
+- 分叉：修改之前检查点的状态并创建分支，以探索另一条路径
+  - 默认条件下langgraph会自动推断起点节点
+    - 并行分支下，需要显式指定节点
+    - 没有执行历史
+    - 需要跳过节点
+- 中断：包含中断的节点会重新执行
+## Day 2：Checkpoint 与 Checkpointer（源码 + 实测验证版）
+
+### 两个触发点（源码实锤）
+
+- put：`langgraph/pregel/_loop.py L1929`——super-step 边界由 PregelLoop 调用；get_tuple：L1933——invoke 开始时恢复。节点全程不知道 checkpointer 存在。
+- 数据流：节点返回增量 → Reducer 合并 → 循环调 put（serde 变 bytes）→ storage[thread_id][ns][cp_id]；恢复反向。
+
+### 概念的 git 类比（全部实测过）
+
+| LangGraph | git 类比 | 实测证据 |
+| --- | --- | --- |
+| thread | 分支 | thread_id 定位整条序列 |
+| checkpoint | commit | 每个super-step边界一帧 |
+| checkpoint_id | hash | history 里每帧的 id |
+| get_state | 最新 commit | values + next；next=() 即 END |
+| get_state_history | 倒序 git log | **历史只增不减** |
+| Replay | checkout 旧提交重跑 | 探针：checkpoint 之前的不重跑，之后全重跑 |
+| Fork | checkout -b + 新 commit | update_state 改 State 再 invoke，旧帧共存 |
+
+### checkpoint_demo 五个实测结论
+
+1. get_state = 最新 commit。
+2. history 倒序时间线：输入快照 `['start']` 在倒数第二帧，最底还有一帧 `{}` + next=('__start__',) 的空快照——比预期多一层。
+3. Replay：node_b 探针响、node_a 不响——checkpoint **之前**不重跑（结果已存），**之后**全重跑。
+4. Fork 后旧分支帧全部还在——checkout -b，不是 reset。
+5. 文件句柄进 State：节点跑完、循环调 put_writes 序列化时崩：`TypeError: Type is not msgpack serializable: _io.TextIOWrapper`（memory/__init__.py L510 → jsonplus dumps_typed → ormsgpack.packb）——**是 msgpack 不是 json**，类名 JsonPlusSerializer 有误导。
+
+### 全量 State 与并发（承接 Day 1 三问之一）
+
+Checkpointer 每帧写全量 State：单个 super-step 边界内只有框架在改（Reducer 合并后提交），不存在「两个写入者抢增量」的合并冲突——并发冲突被「边界串行提交」这个设计化解。
+
+### serde 与 State 的约束（三问之三）
+
+State 里只能放可序列化的数据。文件句柄、连接对象、自定义类都可能让 put 阶段 TypeError——报错不在节点里，在持久化层。**炸点位置即层次**：During task with name 'h' = 节点层；put_writes = 持久化层。
+
