@@ -2,4 +2,4 @@ from langgraph.graph import MessagesState
 
 
 class State(MessagesState):
-    pass
+    user_id: str

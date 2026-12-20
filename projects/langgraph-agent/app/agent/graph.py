@@ -6,7 +6,7 @@ from app.agent.state import State
 from app.agent.tools import tools
 
 
-def build_graph():
+def build_graph(checkpointer=None):
     builder = StateGraph(State)
     builder.add_node('chatbot',chatbot)
     builder.add_node('tools',ToolNode(tools))
@@ -14,4 +14,4 @@ def build_graph():
     builder.add_conditional_edges('chatbot',
                                   tools_condition)
     builder.add_edge('tools', 'chatbot')
-    return builder.compile()
+    return builder.compile(checkpointer=checkpointer)

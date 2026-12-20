@@ -15,7 +15,6 @@ dependencies = [
 ]
 
 [project.scripts]
-langgraph-agent = "langgraph_agent:main"
 
 [build-system]
 requires = ["uv_build>=0.13.9,<0.14.0"]
@@ -24,8 +23,9 @@ build-backend = "uv_build"
 [tool.uv]
 package = false
 
-[tool.pytest.ini_options]
+[tools.pytest.ini_options]
 pythonpath = ["."]
+asyncio_default_fixture_loop_scope = "function"
 markers = ["integration: 需要真实 API 的集成测试"]
 
 

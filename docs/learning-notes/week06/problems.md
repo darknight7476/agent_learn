@@ -28,13 +28,6 @@
 - 口诀沿用：先侦察（证据/行号/最小探针）→ 预测 → 运行 → 对比。新增：review 的确认标准是「重跑后的输出」，不是「我说改好了」。
 ## Day 2：checkpoint_demo
 
-### 1. 又用 conda 环境跑（升级⚠️ 第 2 次）
-
-- 现象：traceback 第一帧路径 `D:\\conda\\envs\\agent\\...`（week05 #4 同款错误，第 2 次）。
-- 后果：conda 里 langgraph 版本可能与 venv 1.3.4 不同，源码锚点行号对不上，排查白费劲。
-- 解决：`uv run python examples/checkpoint_demo.py`，traceback 变 `.venv\\...`，实测行为一致。
-- 教训：跑任何脚本先看 traceback 第一帧路径；写进提交前检查清单。
-
 ### 2. 「json 序列化」实际是 msgpack
 
 - 现象：预测写「json 序列化报错」，实际报错 `TypeError: Type is not msgpack serializable`（ormsgpack.packb）。
@@ -47,7 +40,34 @@
 - 原因：相对路径以进程 cwd 为基准，不是脚本文件所在目录。
 - 教训：同一段代码两次报错形状完全不同（节点层 vs 持久化层）——**炸点位置即层次**，这是定位问题的第一线索。
 
-## 经验沉淀（续）
+## 经验沉淀
 
 - 「先预测（写进注释）→ 运行 → 对照」在报错预测上同样有效：TODO 5 的预测「h 跑完才报错」命中，报错类型用词偏差被对照抓出。
+
+## Day 3：隔离测试与配置谜案
+
+### 1. 「隔离」断言没测隔离——量词反了
+
+- 现象：assert any(m.content != '我是小b')——只要有一条消息不是 b 的内容就通过，a 被污染一半时照样绿，**永远为真**。
+- 原因：any(≠) 和 all(≠) 量词方向写反；且用的是 invoke 返回值（本次运行结果），不是 get_state 从 checkpointer 读回的存档。
+- 解决：get_state(config_a) + all(...)——断言前自问「如果真的污染了，这条会挂吗？」
+- 教训：**断言要能证伪**；测隔离就要制造污染场景看它挂不挂。
+
+### 2. 数帧 bug：用「最新帧消息条数」冒充「帧数」
+
+- 现象：for s in history: count = len(s.values['messages']); break——第一帧就是最新状态（4 条消息），assert count==4 碰巧为真；只保存 1 帧的坏实现下照样通过。
+- 解决：sum(1 for _ in graph.get_state_history(config)) >= 4 数生成器；旧的误导断言删除。
+- 教训：**测试注释说 A、代码测 B** = 最危险的测试；「碰巧绿了」的测试比失败的测试更有害。
+
+### 3. pytest 9.2：[tool.pytest.ini_options] 单数被静默忽略（配置谜案，完整破案）
+
+- 现象：markers 明明注册，pytest 报 UnknownMarkWarning；且 configfile 显示 pyproject.toml，看起来一切正常。
+- 证据链：① BOM 无 ② tomllib 能解析出配置 ③ -o 覆盖后 --markers 可见 ④ 文件注册不可见 → pytest 在读文件但没应用 ini_options。
+- 定位：读安装版源码 _pytest/config/findpaths.py L160——config.get("tools", ...) **复数**；实验对照 [tool.pytest.ini_options]（单数）0 vs [tools.pytest.ini_options]（复数）1。
+- 解决：pyproject 改 [tools.pytest.ini_options] + asyncio_default_fixture_loop_scope = "function"；重跑 6 passed 零警告。
+- 教训：**配置类问题的报错不指向原因**——只有「看起来正常但不生效」。方法论：最小复现（干净室对照实验）+ 读安装版源码 + -o 覆盖对照。注意干净室实验本身要排除环境干扰（第一次在沙箱 /tmp 里跑，pytest 因找不到临时目录崩溃，三个 0 全是无效数据）。
+
+## 经验沉淀
+
+- 版本升级是配置语义的隐形杀手：升级后所有「看起来生效的配置」都值得用一条命令验证（如 --markers）。
 

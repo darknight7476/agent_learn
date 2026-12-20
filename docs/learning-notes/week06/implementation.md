@@ -27,7 +27,7 @@ SimpleMemory ↔ Checkpointer 对照：
 | （无对应物） | thread_id 定位 + 时间旅行 |
 
 局限（Day 1 验收结论）：并发读改写不安全、无持久化、无上限——正好是本周 Checkpointer 要解决的三件事。
-## Day 2：Checkpoint 实测（examples/checkpoint_demo.py）
+## Day 2：Checkpoint 实测
 
 - [checkpoint_demo.py](../../../projects/langgraph-agent/examples/checkpoint_demo.py)：InMemorySaver + 五实验（get_state / history / Replay / Fork / 序列化报错），节点内 print 做探针
 
@@ -41,5 +41,16 @@ SimpleMemory ↔ Checkpointer 对照：
 
 探针技巧：节点里 print 是观察「谁重跑了」的最小探针，比看日志直接。
 
-源码阅读：见 source-code-reading.md（langgraph-checkpoint 4.4.1 三问）。
+源码阅读：见 source-code-reading.md。
+
+## Day 3：多轮会话与隔离（app/ 重构 + Checkpointer 接入）
+
+- [state.py](../../../projects/langgraph-agent/app/agent/state.py)：State(MessagesState) + user_id
+- [graph.py](../../../projects/langgraph-agent/app/agent/graph.py)：build_graph(checkpointer=None)，compile(checkpointer=checkpointer) 一行
+- [test_multi_user.py](../../../projects/langgraph-agent/tests/test_multi_user.py)：test_multi_thread_isolation（隔离/累积/覆盖合并）+ test_checkpoint_resumes_by_thread_id（帧数 >= 4）
+- [chat_memory_demo.py](../../../projects/langgraph-agent/examples/chat_memory_demo.py)：真实 LLM 多轮对话
+
+量化验收：pytest 6 passed（不烧 API）；真实对话 2 轮，第二轮答对「小明」
+
+源码/工具类沉淀：pytest 9.2 配置表复数写法（[tools.pytest.ini_options]），根因行号 findpaths.py:160——见 problems.md #4。
 

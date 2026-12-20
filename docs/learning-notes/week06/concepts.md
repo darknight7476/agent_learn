@@ -57,7 +57,7 @@
 4. 字典里的历史程序重启即丢 → 需要落盘的 Checkpointer。
 5. 跨会话记住用户偏好 → Store（namespace 按 user 设计）。
 
-
+## Day 2：Checkpoint 与 Checkpointer
 
 ### Checkpointers
 
@@ -93,14 +93,13 @@
     - 没有执行历史
     - 需要跳过节点
 - 中断：包含中断的节点会重新执行
-## Day 2：Checkpoint 与 Checkpointer（源码 + 实测验证版）
 
-### 两个触发点（源码实锤）
+### 两个触发点
 
 - put：`langgraph/pregel/_loop.py L1929`——super-step 边界由 PregelLoop 调用；get_tuple：L1933——invoke 开始时恢复。节点全程不知道 checkpointer 存在。
 - 数据流：节点返回增量 → Reducer 合并 → 循环调 put（serde 变 bytes）→ storage[thread_id][ns][cp_id]；恢复反向。
 
-### 概念的 git 类比（全部实测过）
+### 概念的 git 类比
 
 | LangGraph | git 类比 | 实测证据 |
 | --- | --- | --- |
@@ -112,7 +111,7 @@
 | Replay | checkout 旧提交重跑 | 探针：checkpoint 之前的不重跑，之后全重跑 |
 | Fork | checkout -b + 新 commit | update_state 改 State 再 invoke，旧帧共存 |
 
-### checkpoint_demo 五个实测结论
+### checkpoint_demo 实测结论
 
 1. get_state = 最新 commit。
 2. history 倒序时间线：输入快照 `['start']` 在倒数第二帧，最底还有一帧 `{}` + next=('__start__',) 的空快照——比预期多一层。
@@ -120,11 +119,25 @@
 4. Fork 后旧分支帧全部还在——checkout -b，不是 reset。
 5. 文件句柄进 State：节点跑完、循环调 put_writes 序列化时崩：`TypeError: Type is not msgpack serializable: _io.TextIOWrapper`（memory/__init__.py L510 → jsonplus dumps_typed → ormsgpack.packb）——**是 msgpack 不是 json**，类名 JsonPlusSerializer 有误导。
 
-### 全量 State 与并发（承接 Day 1 三问之一）
+### 全量 State 与并发
 
 Checkpointer 每帧写全量 State：单个 super-step 边界内只有框架在改（Reducer 合并后提交），不存在「两个写入者抢增量」的合并冲突——并发冲突被「边界串行提交」这个设计化解。
 
-### serde 与 State 的约束（三问之三）
+### serde 与 State 的约束
 
 State 里只能放可序列化的数据。文件句柄、连接对象、自定义类都可能让 put 阶段 TypeError——报错不在节点里，在持久化层。**炸点位置即层次**：During task with name 'h' = 节点层；put_writes = 持久化层。
+
+## Day 3：thread_id 多轮会话与隔离
+
+### thread_id 的定位
+
+放在 config 而不是 invoke 输入里——它是**框架的路由信息**（Checkpointer 靠它找快照），不是业务数据；恢复执行时可以只传 Command 不传输入，但 thread_id 不能少。
+
+### 隔离的机制：靠键的位置，不靠锁
+
+三层 defaultdict 第一层键就是 thread_id——两个 thread 各自挂各自的序列，天然隔离，无合并无加锁。推论：**隔离靠键不重复，不靠权限**——谁拿到键名谁就能读。
+
+### 校验分层
+
+**边界校验一次**（API 入口，user_id 来自认证 + thread 归属校验）→ **高危动作前再查一次**（不可逆操作，防 State 被中途改）→ **中间节点信任 State**。
 

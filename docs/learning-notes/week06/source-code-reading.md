@@ -51,7 +51,7 @@ raise TypeError(f"Object of type {obj.__class__.__name__} is not serializable")
 
 推论：State 里放 `open()` 文件句柄 → **节点本身跑得好好的，崩在节点跑完、循环调 put 序列化那一刻**——报错位置不在节点代码里（与 week05「API 异常死在第零层」同类：炸点不在你以为的层）。demo TODO 5 将实测验证，先预测报错就是这个 TypeError。
 
-## 附带发现（安全）
+## 附带发现
 
 jsonplus.py L109 官方警告：msgpack 反序列化可能触发代码执行，攻击者能写 checkpoint 数据库就可能在 loads 时执行代码；官方提供 `LANGGRAPH_STRICT_MSGPACK=true` 白名单模式。**checkpoint 存储本身是个攻击面**——Day 6 多用户隔离（thread_id 不是鉴权）时要用上。
 
