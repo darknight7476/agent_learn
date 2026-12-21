@@ -4,7 +4,7 @@
 
 ## 1. 我是谁
 
-- 目标：求职方向的 **Agent 后端工程师**。项目代码在 `D:\note\agent_project\projects`（FastAPI 分层架构，已完成 3 周：业务功能 / 并发+持久化 / Docker+测试+日志工程化）。
+- 目标：求职方向的 **Agent 工程师**。
 - 学习笔记：`D:\note\agent_project\docs\learning-notes\weekNN\`，每周固定五个文件：concepts.md（理论）、problems.md（踩坑，保持原格式）、implementation.md（功能索引+相对链接）、weekly-summary.md（问答+checkbox+遗留清单）、source-code-reading.md。
 - 学习原则：**30% 看知识，70% 动手写**。每周有验收标准和 GitHub 提交要求。
 
