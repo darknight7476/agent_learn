@@ -1,6 +1,7 @@
-from typing import TypedDict, Annotated
-from langgraph.graph import StateGraph, START, END
 from operator import add
+from typing import Annotated, TypedDict
+
+from langgraph.graph import END, START, StateGraph
 
 
 class ResearchState(TypedDict):

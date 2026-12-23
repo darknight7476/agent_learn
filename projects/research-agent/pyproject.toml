@@ -8,11 +8,14 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+    "beautifulsoup4>=4.15.0",
     "langchain-openai>=1.8.10",
     "langgraph>=1.3.4",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "python-dotenv>=1.2.4",
+    "tavily-python>=0.8.5",
+    "trafilatura>=2.4.0",
 ]
 
 [project.scripts]
@@ -27,6 +30,7 @@ package = false
 [tools.pytest.ini_options]
 pythonpath = ["."]
 markers = ["integration: 需要真实 API 的集成测试"]
+addopts = ['-m not integration', '--strict-markers']
 
 [dependency-groups]
 dev = [

@@ -1,2 +1,156 @@
 # 问题、错误和解决方案
 
+## Day 1：Planning 理论与任务拆解设计
+
+### 1. 把 Plan-and-Solve 的“计划”当成了独立可执行的计划模块
+
+- 现象：设计 Research Agent 时想直接照搬 PS 的“先计划再执行”，但说不清计划存在哪里、由谁执行、失败后怎么重试。
+- 原因：PS 是**单次提示词技巧**——计划以自然语言写在同一轮生成里，没有独立的 State、执行器和反馈；Research Agent 的计划要显式存入 State，交给 Executor 按依赖执行，才能校验/路由/重试/持久化。
+- 解决：区分两者：PS 只借“先拆再解”的提示结构；系统设计用显式 `ResearchPlan` + LangGraph State。
+- 教训：读论文先确认它改的是提示词、训练还是系统架构，别把 prompting 技巧当架构方案。
+
+### 2. PS 和 PS+ 的机制记混了
+
+- 现象：复述时把 PS+ 说成“更强的模型/多了工具”，说不清 PS+ 多解决了什么。
+- 原因：没对照论文 Method；PS+ 只是 PS 上更细的提示指令（提取变量、关注中间计算、注意常识、确保计算正确），多解决的是**计算错误**；PS 缓解漏步靠的是输出结构被提示词改写。
+- 解决：按论文原文把 5 点记进 concepts.md，区分“机制”和“效果”。
+- 教训：引用论文术语要回到原文，不凭印象。
+
+### 3. expected_output 写得太空，无法验收
+
+- 现象：最初写成“了解 LangGraph 是什么”“比较两者区别”，执行完也判断不了够不够。
+- 原因：把任务描述复述成了 expected_output，缺产出物类型、数量、必须字段。
+- 解决：统一成「产出物类型 + 最少数量 + 必须带的字段/来源 URL」，如“≥3 条术语清单（术语+一句话定义），附 ≥2 条来源 URL”。
+- 教训：expected_output 是验收标准，要能被程序或人明确判定够/不够；Planner 设计决策里也据此做验收。
+
+### 4. 任务拆解方法混用，任务粒度不稳
+
+- 现象：三个问题拆解时一会儿按步骤、一会儿按主题，出现重复任务/孤立任务，也不确定该拆几个。
+- 原因：没先确定任务之间靠什么分，也没给粒度上限。
+- 解决：用四法（按主题/步骤/维度/依赖）和判据（研究对象/评估角度/先后关系/固定流程），并定下 Planner 约束（3–8 个左右、去重、依赖校验、按拓扑顺序执行）。
+- 教训：先选拆法再拆，任务粒度服务验收。
+
+### 5. task_id 让 LLM 自造会导致依赖引用不稳定
+
+- 现象：如果让 LLM 自由生成 task_id（UUID/随意字符串），任务之间引用依赖时容易对不上，重复 id 也无法在 prompt 层保证。
+- 原因：唯一性和引用一致性交给 LLM 自由发挥，没有确定性规则。
+- 解决：prompt 规定 `task_id` 用 `task_1..task_N` 顺序格式；schema 里再查 `task_id` 唯一、依赖必须存在且不能自依赖。
+- 教训：能让程序确定生成/校验的字段，不要交给 LLM 随意生成。
+
+## Day 2：LangGraph 最小图与源码阅读
+
+### 1. 并行写同一个 channel 没有 reducer，报 InvalidUpdateError
+
+- 现象：多个节点/分支在同一 super-step 写同一个 State 字段时抛 `InvalidUpdateError`。
+- 原因：该字段用默认的 `LastValue` 通道（`channels/last_value.py` L62），同一步骤被写多次且没有合并规则就冲突。
+- 解决：给需要累加的字段加 reducer：`result: Annotated[list[str], add]`；不需要合并的字段避免并行写。
+- 教训：State 字段要么配 reducer，要么保证同一 super-step 只有一处写它。
+
+### 2. ChatModel.invoke 传了 {'messages': [...]} 字典
+
+- 现象：调用 `llm.invoke({'messages': [...]})` 报输入类型错误。
+- 原因：`ChatModel.invoke` 的输入支持 str / BaseMessage / list / PromptValue，不接受这种 dict 包装。
+- 解决：改为消息列表（如 `[('system', ...), ('human', ...)]` 或 `HumanMessage(...)`）。
+- 教训：先看签名支持的类型再封装；报错最后一行通常直接说了支持哪些类型。
+
+### 3. 节点返回了未声明的 key，字段静默消失
+
+- 现象：节点 return 的某个字段没有出现在后续 State/输出里，也没有报错。
+- 原因：LangGraph 只保留 State schema（或节点 input schema）中声明过的 key；未声明的 key 被丢弃。节点间私有状态需要用节点的 `input_schema`/`output_schema`（私有通道）声明。
+- 解决：所有需要流转的字段先在 State 声明；节点私有字段单独用 input/output schema（或作为节点内部局部变量）。
+- 教训：别把“没报错”当“被保留”；读框架文档里的 private state 机制。
+
+### 4. 把 `cache_policy` 和 `compile(cache=...)` 弄混
+
+- 现象：想在 `compile(cache=...)` 里传节点缓存策略，参数类型不对。
+- 原因：`compile(cache=...)` 接受 `BaseCache` 实例；节点级缓存策略是 `add_node(..., cache_policy=...)` 的参数，同类参数还有 `defer`、`retry_policy`、`error_handler`、`timeout`（`StateGraph.add_node` 在 `graph/state.py` L671）。
+- 解决：按用途分别传：要全局缓存实现用 compile 的 cache，要某节点缓存策略用 add_node。
+- 教训：参数名相近不代表同一层；先读函数签名和类型注解。
+
+### 5. 节点既返回 `Command(goto=...)` 又接了静态边，两个分支并发执行
+
+- 现象：希望用 `Command` 跳转，但节点上的静态边也触发了，结果两个后续节点都被执行。
+- 原因：`Command` 的动态跳转和静态边是并发生效的，不是覆盖关系。
+- 解决：控制流二选一：用 `Command(goto=...)` 就不给该节点连静态边；用静态边/条件边就不在节点里返回 Command 跳转。
+- 教训：图的边和节点返回的控制指令要一起看，别混用两套路由。
+
+## Day 3：Planner 实现（Pydantic 校验 + 结构化输出）
+
+### 1. ResearchPlan 校验漏了依赖成环
+
+- 现象：最初只校验了 task_id 重复、依赖存在、不能自依赖；像 task_1↔task_2 互相依赖的计划能通过校验，但执行器永远找不到可执行任务。
+- 原因：把 dependencies 当普通字符串列表检查，没有当成有向图检查无环性。
+- 解决：增加 `validate_acyclic`（Kahn 拓扑：统计依赖数，从依赖为 0 的任务开始剥离，剥掉的数量 < 任务总数即判环）；用 `test_cycle`（2 节点环）和 `test_no_cycle`（链式）验证。
+- 教训：依赖关系是 DAG 约束，校验必须包含无环性；设计 Day1 里就应写清，实现时落到测试。
+
+### 2. task_id 重复的报错不明确
+
+- 现象：重复 task_id 只得到很泛化的校验错误，不知道是哪两个 id 重复。
+- 原因：校验只做长度比较/抛通用消息，没把重复的 id 找出来。
+- 解决：用 `{i for i in ids if ids.count(i) > 1}` 收集重复项、排序后 `raise ValueError(f'task_id 重复：{dup}')`；`test_task_id` 断言触发。
+- 教训：校验报错要把“哪个字段、哪个值、哪里冲突”说清，方便 LLM 重试和调试。
+
+### 3. create_plan 对空/空白问题没有拦截
+
+- 现象：传入 `''` 或 `' '` 时仍会走 LLM 调用，浪费一次请求且结果不可控。
+- 原因：入口没做输入校验，直接进入 `planner_llm.invoke`。
+- 解决：`if not question.strip(): raise ValueError('用户未输入问题')`；`test_create_plan` 用 `pytest.raises` 测 `''` 和 `' '`。
+- 教训：调用付费/慢外部服务前先做廉价参数校验；空白字符串要用 `.strip()` 判断。
+
+### 4. `.env` 相对路径依赖 cwd，缺配置会晚报错或报得不清
+
+- 现象：配置读取如果用相对路径 `.env`，从不同目录启动时找不到文件；缺 `DEEPSEEK_API_KEY`/`DEEPSEEK_URL` 时可能等到 LLM 调用才报错。
+- 原因：相对路径按进程 cwd 解析，不是脚本所在目录；配置模型没有显式必填校验。
+- 解决：用 `BASE_DIR = Path(__file__).resolve().parents[2]` 定位项目根，`SettingsConfigDict(env_file=BASE_DIR / '.env', env_file_encoding='utf-8', extra='ignore')`；在 `model_post_init` 里一次性检查必填项并列出缺失键抛 `ValueError`。
+- 教训：配置文件路径用基于 `__file__` 的绝对路径；启动时校验配置，早失败、报全所有缺项。
+
+## Day 4：工具层与联调
+
+### 1. search.py 把 urlparse 的 ParseResult 当 URL 返回，导致联调提取全失败、0 页
+
+- 现象：给 URL 去重时把 `search.py` 里的归一化改成 `'url': urlparse(res.get('url')) or ''`；联调时 `extract_webpage` 的 5 个页面全部返回 `None`，加过滤后断言 `0 >= 3` 失败。日志里是 `download error: ... expected string or bytes-like object, got 'ParseResult'`。
+- 原因：`urlparse()` 返回的是 `ParseResult` 对象不是字符串；`extract.py` 的 `except Exception` 把类型错误吞成了 `None`。单测没拦住是因为 `test_search_result` 只断言了键名和 `content`，没断言 `url` 的类型/值。
+- 解决：`search.py` 改回 `'url': res.get('url') or ''`；URL 规范化去重挪到 `test_demo.py`，用 `canonical_key()`（去 `m.` 主机前缀和 query）作为去重 key，保存/抓取仍用原始字符串。
+- 教训：接口返回字段的类型也要断言（`assert isinstance(url, str)`）；归一化职责要分清，别为了去重把工具返回类型改坏；`except Exception` 会让类型错误伪装成“提取失败”，必须看日志。
+
+### 2. 缓存判断用 `dict.get()`，缓存 `None` 等于没缓存
+
+- 现象：`extract.py` 里用 `if web_content.get(url): return ...`；当缓存值是 `None`（抓取失败/无正文）时再次调用同一 URL 会重新 `fetch_url`。
+- 原因：`dict.get()` 把“key 存在但值是假值”和“key 不存在”混在一起了。
+- 解决：改成 `if url in web_content: return web_content[url]`；补测试：`fetch_url.return_value = None` 时对同一 URL 调两次，`fetch_url` 只被调一次。
+- 教训：缓存的存在性判断用 `in`，不要用值的真假；`None` 也是一种有效缓存值。
+
+### 3. 测试之间共享模块级缓存导致用例互相污染
+
+- 现象：`test_again_url` 先把 URL `'9999'` 的正文缓存了，接着 `test_again_none_url` 用同一个 `'9999'` 测“缓存 None 不重复 fetch”，结果 `fetch_url` 一次都没被调用，断言 `assert_called_once_with` 失败。
+- 原因：`web_content` 是模块级全局字典，同一进程内测试共享；上一条用例的缓存命中了。
+- 解决：`test_again_none_url` 改用未使用过的 URL `'91231999'`，并断言返回 `None`。
+- 教训：测全局状态/缓存时，测试之间要隔离（用不同 key，或用 fixture 清空缓存）；只看单条测试通过没用，要按文件顺序跑。
+
+### 4. `pytest.raises` 块里写两句，第二句永远执行不到
+
+- 现象：`test_more_result` 里同一个 `with pytest.raises(ValueError):` 下先测 `max_results=6` 再测 `max_results=0`；第一句已经抛异常退出块，`max_results=0` 实际没测到。
+- 原因：`pytest.raises` 遇到第一个异常就退出整个 with 块，后面的语句不会执行。
+- 解决：拆成两个 `with pytest.raises` 块（或 `@pytest.mark.parametrize`）。
+- 教训：一个 `pytest.raises` 只包一句可能抛异常的调用；删掉被测条件后测试要能变红才算测到。
+
+### 5. Tavily 的 `TimeoutError` 和内置同名，except 捕获不到
+
+- 现象：`search.py` 里写 `except (..., TimeoutError)`，但这个 `TimeoutError` 是内置异常，不是 `tavily.errors.TimeoutError`。
+- 原因：`tavily.errors.TimeoutError` 的 MRO 是 `TimeoutError -> Exception`，并不继承内置 `TimeoutError`，只是同名。
+- 解决：从 `tavily.errors` 导入 `TimeoutError`，并统一从该模块导入其它 SDK 异常类。
+- 教训：遇到同名异常类先看来源/MRO，不要想当然以为是内置类型；`except` 里的名字解析到哪个对象要确认。
+
+### 6. `logger.info` 格式串占位符与实参个数不一致
+
+- 现象：`logger.info("query=%s results=%d urls=%s", query, len(items))` 有 3 个占位符只传了 2 个实参。
+- 原因：加 `urls=%s` 时忘了补实参；logging 内部格式化失败不会抛给调用方，只在 stderr 打一行 `Logging error`，测试全绿但日志丢了。
+- 解决：改回与实参一致的格式串（或补传 URL 列表）。
+- 教训：日志格式化异常会被 logging 内部吞掉，测试抓不到；改日志格式后要真看一眼日志输出。
+
+## 经验沉淀
+
+- mock 的三件套（`return_value` / `side_effect` / `assert_called_once_with`）和 patch 规则：patch 依赖**被使用处**的名字（`app.tools.search.TavilyClient`），不是定义处（`tavily.TavilyClient`）。
+- 断言要覆盖接口的每个字段类型，不只是“有值”；`except Exception` 会把 bug 变成 `None`，联调日志是最后的证据。
+- 单元测试用真实外部调用会慢/贵/不稳定，留给 `@pytest.mark.integration`；单测用 mock 只验证本层逻辑。
+- 计划先于代码：依赖成环、expected_output 能否验收这类问题在设计阶段暴露，比联调后再补便宜得多。

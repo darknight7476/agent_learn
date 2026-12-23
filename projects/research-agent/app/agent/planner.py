@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from app.config.prompts import PLANNER_PROMPT
 from app.config.llm import llm
+from app.config.prompts import PLANNER_PROMPT
 from app.schemas.plan import ResearchPlan
 
 planner_llm = llm.with_structured_output(ResearchPlan)

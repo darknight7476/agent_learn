@@ -1,6 +1,6 @@
 from langchain_openai import ChatOpenAI
-from app.config.settings import setting
 
+from app.config.settings import setting
 
 llm = ChatOpenAI(
     model=setting.DEEPSEEK_MODEL,

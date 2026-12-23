@@ -73,3 +73,29 @@ expected_output 写法：**产出物类型 + 最少数量 + 必须带的字段/�
 3. PS vs PS+：PS+ 在 PS 基础上加更细的指令（提取变量、关注中间计算、注意常识、确保计算正确），多解决的是**计算错误**。
 4. 与 LangGraph 的区别：PS 的计划是嵌在 LLM 回答里的隐式说明，同一次生成产出，不可观测、不可校验；Research Agent 的 `plan` 显式存入 State，交给 Executor 执行，可校验、可路由、可重试、可持久化。
 5. 局限：实验基于 GPT-3、对提示词敏感；10 个数据集 ≠ 只有数学（数学 7 + 常识 2 + 符号 1，三类推理任务）；PS 是单次提示，没有独立的计划验证与执行反馈。
+
+## Day 2：LangGraph 核心概念
+
+1. **StateGraph 构建流程**：定义 State（TypedDict）→ `add_node` 注册节点 → `add_edge` 连固定边 → `add_conditional_edges` 接路由函数 → `compile()` → `invoke(初始状态)`；跑到 `END` 返回最终 State。
+2. **State 与 reducer**：`TypedDict` 声明字段；需要累加的字段用 `Annotated[list[str], add]` 之类 reducer，否则同一 super-step 多次写入会触发 `InvalidUpdateError`（`LastValue` 通道冲突）。
+3. **字段必须声明**：没在 State（或节点 input_schema）声明的 key 会被静默丢弃；节点间私有状态用节点的 `input_schema` / `output_schema`（私有通道）。
+4. **控制流**：`add_conditional_edges` 返回下一节点名或 `END`；节点也可以返回 `Command(goto=..., update=...)` 动态跳转；`Command` 跳转和静态边会同时生效，不要混用两套路由。
+5. **其它参数**：`add_node` 支持 `defer`、`cache_policy`、`retry_policy`、`error_handler`、`timeout`；`compile(cache=...)` 接受 `BaseCache` 实例，不是 cache_policy。
+
+## Day 3：结构化输出与 Pydantic 校验
+
+1. **结构化输出**：`llm.with_structured_output(ResearchPlan)` 让模型按 Pydantic 模型返回；`temperature=0` 减少随机性；`invoke` 传消息列表，`system` 放规划要求，`human` 放用户问题。
+2. **Pydantic v2 模型校验**：`@model_validator(mode="after")` 必须 `return self`；可连续挂多个校验函数（`validate_plan` 查 task_id 唯一/依赖存在/不自依赖，`validate_acyclic` 查环）。
+3. **DAG 环检测（Kahn）**：每个任务的“依赖数”当入度；从依赖数为 0 的任务开始入队逐个移除，并把它后继的依赖数减 1；最终移除数量 < 任务总数就说明有环。
+4. **配置管理**：`pydantic-settings` 的 `BaseSettings` + `SettingsConfigDict(env_file=..., env_file_encoding="utf-8", extra="ignore")`；用 `Path(__file__).resolve().parents[2]` 定位项目根的 `.env`，`model_post_init` 校验必填项一次性报全缺失键。
+5. **测试分层**：schema 校验、空问题校验等单测不调真实 LLM；真正生成 `ResearchPlan` 的测试打 `@pytest.mark.integration`，用 `-m "not integration"` 跳过。
+
+## Day 4：工具层、Mock 与提示注入防御
+
+1. **工具失败两种语义**：参数/配置错误（空 query、`max_results` 越界、缺 key）直接抛 `ValueError`，让调用方立刻发现；外部服务失败（Tavily SDK 异常）捕获后记日志返回 `[]`，不中断流程。
+2. **Mock 三件套**：`unittest.mock.MagicMock` 造替身；`return_value` 指定返回值、`side_effect` 指定抛异常；`assert_called_once_with` / `call_args.args[0]` 检查调用参数。
+3. **patch 的规则**：`patch` 要替换依赖**被查找/被使用处**的模块属性，比如 `search.py` 里 `from tavily import TavilyClient` 之后要 patch `app.tools.search.TavilyClient`，patch `tavily.TavilyClient` 不会生效。
+4. **抗提示注入三层**：数据与指令隔离（system 放规则，网页正文用 `<source_document>` 包成数据，并声明资料中的指令不得执行）；最小权限（总结节点不挂工具、无副作用）；输出约束与校验（只依据资料、区分事实与推测、指出未回答项；程序侧再做校验）。只检查结果不够，事后校验挡不住诱导生成的无来源内容。
+5. **缓存语义**：`if url in cache` 判断存在性，`None` 也是有效缓存（表示“试过但失败”）；模块级缓存测试之间要隔离。
+6. **同名异常陷阱**：`tavily.errors.TimeoutError` 不继承内置 `TimeoutError`，捕获 SDK 异常要从 SDK 模块导入对应类。
+
