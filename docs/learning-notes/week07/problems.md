@@ -148,6 +148,43 @@
 - 解决：改回与实参一致的格式串（或补传 URL 列表）。
 - 教训：日志格式化异常会被 logging 内部吞掉，测试抓不到；改日志格式后要真看一眼日志输出。
 
+## Day 5：Reflection
+
+### 1. `@model_validator(mode="after")` 忘了 `return self`
+
+- 现象：直接构造 `ReflectionResult` 时 Pydantic 打出 `UserWarning: A custom validator is returning a value other than self`。
+- 原因：`validate_consistency` 只做检查没有返回 `self`；Pydantic 2.14 目前只是警告，但明确不支持这种写法。
+- 解决：validator 末尾补 `return self`（对比 `plan.py` 的两个 validator）。
+- 教训：Pydantic v2 的 after validator 必须返回模型实例；看到 UserWarning 不要忽略。
+
+### 2. 布尔逻辑 AND 写反，`continue` 空方向居然构造成功
+
+- 现象：`ReflectionResult(score=50, is_sufficient=False, next_action=CONTINUE)` 没有抛错，测试 `test_retry.py` 里期望它抛 `ValidationError` 的用例变红。
+- 原因：写成 `if missing_information and issues and suggestions: raise ...`，变成“三者全非空才报错”，而需求是“三者全空才报错”；`finish` 那条同理。
+- 解决：`continue` 改成 `if not (missing_information or issues or suggestions): raise ...`；`finish` 改成 `if self.missing_information: raise ...`（规格写进设计文档）。
+- 教训：写 `and/or` 前先用真值表确认语义；测试要覆盖“全空/单个非空/全非空”。
+
+### 3. retry/replan 计数边界的定义先于代码：`<= MAX_RETRIES + 1` 多放一次
+
+- 现象：`can_retry(tries)` 原实现 `tries <= MAX_RETRIES + 1`，`MAX_RETRIES=2` 时放行到 4 次尝试（或 3 次重试）；`can_replan` 同样。
+- 原因：没先定义 `tries` / `rounds` 是“已尝试次数”“已重试次数”还是“已完成轮次”，代码用了模糊的 `+1`。
+- 解决：约定 `tries` 为已尝试次数（首次=1），`can_retry` 改成 `tries <= 2`（1/2 可重试，3 不可 → 最多 3 次尝试）；补 `test_retry.py` 边界测试；`can_replan` 的 `rounds` 语义写进 `docs/reflection-design.md`；随后把 `can_replan` 统一为 `rounds < MAX_RESEARCH_ROUNDS`（已完成轮次 1、2 可 replan，3、4 不可，最多 3 轮），同步改了测试与文档。
+- 教训：计数器的含义、起点、边界先写进文档再写代码和测试；`+1` 之前先想清端点是闭是开。
+
+### 4. mock 测试三连坑：`assert_called_once(...)` 传参、抄错常量、返回值类型不对
+
+- 现象：`test_agent_reflection` 报 `TypeError`；测试里还引用了 `Summarize_System`、`<source_document>`，而实际代码用的是 `Reflection_System`、`<answer_to_evaluate>`；`invoke.return_value` 给的是 `MagicMock(content='132')`，而 `evaluate_research` 直接返回 invoke 结果，返回值不是 `ReflectionResult`。
+- 原因：`assert_called_once()` 不接受参数；测试从 summarize 复制时没改常量与标签；没注意被测函数直接把 invoke 结果作为返回值。
+- 解决：`assert_called_once()` 后取 `MockLlm.invoke.call_args.args[0]` 解构消息断言；常量换 `Reflection_System`、标签换 `<answer_to_evaluate>`；`return_value` 设为合法的 `ReflectionResult` 实例并断言 `result is fake`。
+- 教训：mock 测试要对着被测函数的真实调用方式写；断言参数用 `call_args`，`assert_called_once*` 不能传参；返回值的类型也要断言。
+
+### 5. `Reflection_System` 最初只是占位文案，没有可执行的评分规则
+
+- 现象：`Reflection_System` 只有一行括号文字“按维度打分”，没有维度、分值、阈值和动作判定条件，模型打分不可控。
+- 原因：先写了骨架就忘了补真正的规则。
+- 解决：补上五个维度与权重（目标覆盖 30 / 事实准确与证据 25 / 技术深度 20 / 结构 15 / 来源可追溯 10）、75 分阈值、四个动作的判定条件、待评数据的防注入声明；写进 `docs/reflection-design.md`。
+- 教训：prompt 里出现占位语（rubric/说明/TODO）等于线上规则缺失；prompt 的阈值要和 schema 校验用同一个数；已把 prompt 统一为 `score >= 75`，并补了三个列表字段的填写规则。
+
 ## 经验沉淀
 
 - mock 的三件套（`return_value` / `side_effect` / `assert_called_once_with`）和 patch 规则：patch 依赖**被使用处**的名字（`app.tools.search.TavilyClient`），不是定义处（`tavily.TavilyClient`）。

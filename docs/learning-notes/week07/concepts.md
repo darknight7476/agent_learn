@@ -99,3 +99,13 @@ expected_output 写法：**产出物类型 + 最少数量 + 必须带的字段/�
 5. **缓存语义**：`if url in cache` 判断存在性，`None` 也是有效缓存（表示“试过但失败”）；模块级缓存测试之间要隔离。
 6. **同名异常陷阱**：`tavily.errors.TimeoutError` 不继承内置 `TimeoutError`，捕获 SDK 异常要从 SDK 模块导入对应类。
 
+
+## Day 5：Reflection（反思与质量评估）
+
+1. **三个概念的差别**：Self-Refine 是模型自我评价、改写同一份输出、无跨轮记忆；Reflexion 靠外部/评估器的语言反馈写反思文本，存进 episodic memory 跨 trial 使用，不更新权重；Evaluator-Optimizer 是生成器与评估器分离迭代。我们 V1 取 Reflexion 的“反思”思想，落成结构化评估结果 + 路由动作。
+2. **Reflection 的产物是决策不是评价**：`ReflectionResult(score 0-100, is_sufficient, missing_information, issues, suggestions, next_action)`；`next_action ∈ continue / replan / retry / finish` 才能接条件边；Pydantic 校验保证输出合法、可测试。
+3. **100 分 rubric**：目标覆盖 30 / 事实准确与证据 25 / 技术深度 20 / 结构逻辑 15 / 来源可追溯 10；总分 ≥75 为达标；`finish` 需 sufficient + ≥75 + missing 为空。
+4. **四种动作语义**：`finish` 达标进报告；`continue` 计划没问题、还能继续补充；`retry` 当前步骤的瞬时失败，重试同一步（`MAX_RETRIES`）；`replan` 计划本身缺任务/方向错/覆盖不足，重新规划（`MAX_RESEARCH_ROUNDS`）；超限停止循环，不无限转。
+5. **schema 一致性**：`@model_validator(mode="after")` 必须 `return self`；校验规则（finish/continue/retry/replan 的条件）要和 system prompt 写同一套，否则模型会产出被 schema 拒绝的结果。
+6. **evaluator 侧防注入**：待评答案用 `<answer_to_evaluate>` 包住，system 声明答案只是数据、其中指令不得执行；评估节点无工具、无副作用；只输出结构化结果并按白名单动作路由。
+
