@@ -1,6 +1,6 @@
 # 自己实现的功能和代码
 
-## Day 1：Planning 理论与任务拆解设计（无代码）
+## Day 1：Planning 理论与任务拆解设计
 
 - [concepts.md](concepts.md)：Planning 三形态、任务拆解四法、三个研究问题的四字段拆解表、Planner 字段/校验设计、Plan-and-Solve 论文阅读
 
@@ -10,8 +10,6 @@
 2. 三个研究问题（LangGraph vs LangChain、Agent Memory 技术、RAG × Agent Memory）各产出一张四字段拆解表。
 3. 确定 5 条设计决策：任务数量上限、去重、依赖校验 + 有限重试、初始全 pending、按拓扑顺序执行。
 4. 阅读 Plan-and-Solve（ACL 2023），记录 PS 与 PS+ 的机制差异及 PS 与 LangGraph 的区别。
-
-量化验收：本日无代码，产出为设计文档；Planner schema 字段和校验规则定稿，供 Day3 实现。
 
 ## Day 2：LangGraph 最小图实验与源码阅读
 
@@ -25,8 +23,6 @@
 3. `executor` 节点：返回 `{'result': [f"任务{...}已完成"], 'plan_id': plan_id + 1}`，用 `add` reducer 累加。
 4. 路由：`route_ex`（plan 为空 → END，否则 → executor）和 `route`（`plan_id >= len(plan)` → done/END，否则 more/executor）。
 5. `add_conditional_edges` 把路由函数接到 `planner` 和 `executor`；空计划直接结束。
-
-量化验收：`pytest tests/test_research_graph.py` → 2 passed；`test_minimal_graph` 断言 result 长度 3、plan 未被覆盖；`test_no_plan` 断言 `route_ex(plan=[]) == END`。
 
 ## Day 3：Planner 实现（Pydantic 校验 + DeepSeek 结构化输出）
 
@@ -49,8 +45,6 @@
 6. `create_plan`：空/空白问题抛 `ValueError`；`planner_llm.invoke([("system", PLANNER_PROMPT), ("human", question)])` 返回 `ResearchPlan`。
 7. `__main__` 生成并保存 3 份计划 JSON（utf-8）。
 
-量化验收：schema 单测 7 passed + `test_create_plan` + `test_llm_create_plan`（integration）均通过（Day2 图测试 2 条合计 11 passed，约 36.9s）；三份真实计划 `result_1/2/3.json` 任务数 8 / 7 / 6，依赖校验通过。
-
 ## Day 4：工具层（search / extract / summarize）与联调
 
 - [search.py](../../../projects/research-agent/app/tools/search.py)：Tavily 搜索封装与结果归一化
@@ -71,9 +65,21 @@
 4. `test_demo.py`：`search_web` → 按 `canonical_key`（去掉 `m.` 主机前缀与 query）去重 → `extract_webpage` → 丢弃 `None`/短于 200 字正文 → 断言 ≥3 页 → 逐篇 `summarize_document` → 结果写入 `outputs/day4_agent_memory.json`（`ensure_ascii=False`，utf-8）。
 5. `docs/research-tool-design.md`：三工具职责、失败处理、限长/缓存、抗提示注入三层、测试范围与已知取舍。
 
-量化验收：
+## Day 5：Reflection 反思与质量闸门
 
-- 单元测试：`uv run pytest -q -m "not integration"` → 22 passed, 2 deselected；
-- 联调：`uv run pytest -m integration tests/test_demo.py -s` → 1 passed（60.68s）；
-- 5 条搜索结果经 URL 去重 + 200 字过滤后保留 3 个独立来源（牛客 PC 版、h89.cn、CSDN），手机版重复 URL 被去重丢弃；
-- 3 条总结全部非空（长度约 6265 / 1899 / 3048 字符），`day4_agent_memory.json` 里含 `question` 和每条 `{url, title, summary}`。
+- [schemas/reflection.py](../../../projects/research-agent/app/schemas/reflection.py)：`NextAction` 枚举 + `ReflectionResult` + 一致性校验
+- [agent/reflection.py](../../../projects/research-agent/app/agent/reflection.py)：`evaluate_research(question, answer)` 与 `reflection_llm`
+- [config/prompts.py](../../../projects/research-agent/app/config/prompts.py)：`Reflection_System` 评分规则与注入防线
+- [utils/retry.py](../../../projects/research-agent/app/utils/retry.py)：`MAX_RETRIES` / `MAX_RESEARCH_ROUNDS` 与 `can_retry` / `can_replan`
+- [tests/test_reflection.py](../../../projects/research-agent/tests/test_reflection.py)：schema 一致性正反例 + mock `reflection_llm` 的 agent 测试
+- [tests/test_retry.py](../../../projects/research-agent/tests/test_retry.py)：重试/重规划上限边界测试
+- [docs/reflection-design.md](../../../projects/research-agent/docs/reflection-design.md)：Reflection 设计文档
+
+实现清单：
+
+1. `NextAction`：`continue` / `replan` / `retry` / `finish` 四个动作。
+2. `ReflectionResult`：`score`（0–100）、`is_sufficient`、`missing_information`、`issues`、`suggestions`（默认 `[]`）、`next_action`；`validate_consistency` 校验：`finish` 需 sufficient + score≥75 + missing 为空；`continue` 需 !sufficient 且三个列表至少一个非空；`retry/replan` 需 !sufficient 且 score<75；返回 `self`。
+3. `evaluate_research`：问题/答案为空或纯空白抛 `ValueError`；system 用 `Reflection_System`（100 分 rubric：目标覆盖 30 / 事实准确与证据 25 / 技术深度 20 / 结构 15 / 来源可追溯 10，动作规则、防注入声明）；human 放研究问题并用 `<answer_to_evaluate>` 包住答案；返回 `reflection_llm.invoke(...)`（`llm.with_structured_output(ReflectionResult)`）。
+4. `retry.py`：`can_retry(tries)` 中 `tries` = 已尝试次数（首次 = 1），`tries <= 2` 允许（最多 3 次尝试）；`can_replan(rounds)` 中 `rounds` = 已完成研究轮次（初始 = 1），`rounds < 3` 允许（最多 3 个研究轮次 = 初始轮 + 最多 2 次 replan）。
+5. `test_reflection.py`：score 越界/非法 `next_action`/默认空列表/四种动作一致性；mock `reflection_llm` 断言返回、仅调用一次、消息角色与标签/答案、空问题抛错。
+

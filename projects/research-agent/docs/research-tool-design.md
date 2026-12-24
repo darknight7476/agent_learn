@@ -17,7 +17,7 @@
 
 | 工具 | 输入 | 输出 | 失败时行为 | 外部依赖 |
 |---|---|---|---|---|
-| `search_web(query, max_results=5)` | 查询字符串；返回条数 `max_results`（1..5） | `list[dict]`：`[{"title", "url", "content"}]`，缺字段用空串补齐 | 参数错误/缺 key 抛 `ValueError`；SDK 异常记日志后返回 `[]` | `tavily-python`、`TAVILY_API_KEY` |
+| `search_web(query, max_results=5)` | 查询字符串；返回条数 `max_results` | `list[dict]`：`[{"title", "url", "content"}]`，缺字段用空串补齐 | 参数错误/缺 key 抛 `ValueError`；SDK 异常记日志后返回 `[]` | `tavily-python`、`TAVILY_API_KEY` |
 | `extract_webpage(url)` | 网页 URL 字符串 | 正文 `str`（最多 5000 字符）或 `None` | 下载失败 / 无正文 / 异常 → 记日志后返回 `None` | `trafilatura`（`fetch_url` + `extract`） |
 | `summarize_document(question, content)` | 研究问题 + 单篇网页正文 | 总结 `str` | 不捕获异常，向上抛给调用方 | DeepSeek LLM（`app.config.llm.llm`） |
 
@@ -51,7 +51,7 @@
 
 - **为什么截断**：网页正文可能有几万字，全塞进 LLM 会撑大上下文、增加成本和噪声；V1 只需要关键事实，所以统一截到 5000 字符（`result[:5000]`）。代价是可能丢掉文末的关键结论，V2 可以按段落相关性挑选而不是简单截尾。
 - **缓存**：模块级字典 `web_content`，键是 URL，值是正文或 `None`，**单进程内有效**，不落盘，进程结束即清空。缓存判断用 `if url in web_content` 而不是 `if web_content.get(url)`——`None` 也要缓存，表示“这个 URL 已经试过但失败”，避免重复打网络；`dict.get()` 会把缓存的 `None` 误判为没缓存。
-- **测试污染**：缓存是全局的，测试之间共享；所以测试里每个用例用不同的 URL（`1234` / `9999` / `91231999` 等），避免上一条用例的缓存影响下一条。这也是 Day4 踩过的坑（见 problems.md）。
+- **测试污染**：缓存是全局的，测试之间共享；所以测试里每个用例用不同的 URL（`1234` / `9999` / `91231999` 等），避免上一条用例的缓存影响下一条。
 - **已知局限**：缓存没有上限、没有过期时间；一次运行里 URL 数量有限问题不大，长跑进程需要加 LRU 或手动清理。
 
 ## 5. 抗提示注入的三层
