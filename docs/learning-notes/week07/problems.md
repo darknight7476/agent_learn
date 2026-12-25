@@ -168,7 +168,7 @@
 
 - 现象：`can_retry(tries)` 原实现 `tries <= MAX_RETRIES + 1`，`MAX_RETRIES=2` 时放行到 4 次尝试（或 3 次重试）；`can_replan` 同样。
 - 原因：没先定义 `tries` / `rounds` 是“已尝试次数”“已重试次数”还是“已完成轮次”，代码用了模糊的 `+1`。
-- 解决：约定 `tries` 为已尝试次数（首次=1），`can_retry` 改成 `tries <= 2`（1/2 可重试，3 不可 → 最多 3 次尝试）；补 `test_retry.py` 边界测试；`can_replan` 的 `rounds` 语义写进 `docs/reflection-design.md`；随后把 `can_replan` 统一为 `rounds < MAX_RESEARCH_ROUNDS`（已完成轮次 1、2 可 replan，3、4 不可，最多 3 轮），同步改了测试与文档。
+- 解决：约定 `tries` 为已尝试次数（首次=1），`can_retry` 改成 `tries <= 2`（1/2 可重试，3 不可 → 最多 3 次尝试）；补 `test_retry.py` 边界测试；`can_replan` 的 `rounds` 语义写进 `docs/reflection-design.md`；最终与 graph 的 reflection 自增口径对齐：`can_retry(1/2 True, 3 False)` 最多 2 次重试、`can_replan(1/2/3 True, 4 False)` 最多 3 次重规划（初始计划 + 3 次 replan），测试与文档同步。
 - 教训：计数器的含义、起点、边界先写进文档再写代码和测试；`+1` 之前先想清端点是闭是开。
 
 ### 4. mock 测试三连坑：`assert_called_once(...)` 传参、抄错常量、返回值类型不对
@@ -184,6 +184,38 @@
 - 原因：先写了骨架就忘了补真正的规则。
 - 解决：补上五个维度与权重（目标覆盖 30 / 事实准确与证据 25 / 技术深度 20 / 结构 15 / 来源可追溯 10）、75 分阈值、四个动作的判定条件、待评数据的防注入声明；写进 `docs/reflection-design.md`。
 - 教训：prompt 里出现占位语（rubric/说明/TODO）等于线上规则缺失；prompt 的阈值要和 schema 校验用同一个数；已把 prompt 统一为 `score >= 75`，并补了三个列表字段的填写规则。
+
+## Day 6：图编排与测试
+
+### 1. graph.py 一次性写出多个阻断问题：executor 空块、路由 `.strip()`、缺 `compile()`
+- 现象：executor 的 `for d in t.dependencies:` 后无函数体 → Import 即 IndentationError；`route_after_planner` 对 `ResearchPlan` 调 `.strip()` 且非空分支漏 `return 'executor'`；`build_graph()` 末尾没 `.compile()`，返回的是 builder；`reporter_node` 用 `state['draft']` / `state['reflection'].score` 直接下标且 f-string 里有 `else: None` 语法错误。
+- 原因：先把骨架写完再逐个补节点，没有先跑 import/compile 和空计划路径。
+- 解决：executor 补全任务选择/工具链/失败标记/返回新 dict；路由改 `if not plan or not plan.tasks: return 'reporter'; return 'executor'`；`build_graph()` 链末尾 `.compile()`；reporter 全用 `.get`，按 reflection/no_progress 计算 `completed/partial/blocked`；用 `py_compile` + mock 场景测试验证。
+- 教训：图代码先保证能 `py_compile` + `build_graph()` 编译再补业务；每个节点都要考虑“上游字段可能不存在”的入口（空计划、无 reflection、无 sources）。
+
+### 2. replanner 传 Pydantic 对象 / 返回键名拼错 / 新计划状态不是 pending
+- 现象：`('human', state['plan'])` 把 Pydantic 对象当消息内容；拼好的 `human` 变量没接进 `invoke`（括号未闭合 → SyntaxError）；返回 `'task_result': {}, 'source': {}` 与 State 字段 `task_results` / `sources` 不一致，旧结果没清空；LLM 返回的新任务可能带 `completed`，executor 会跳过。
+- 原因：字段名靠记忆、没有对照 `ResearchState`；对 LLM 输出只做了 Pydantic schema 校验，没有重置业务状态。
+- 解决：human 内容显式拼问题/旧计划/缺失信息/问题/建议/已实现任务并加标签；`planner_llm.invoke([('system', PLANNER_PROMPT), ('human', human)])`；拿到新计划后 `model_copy(deep=True)` 并把所有任务 status 强制设 `TaskStatus.PENDING`；返回 `'task_results': {}, 'sources': {}`。
+- 教训：State 键名要对照 schema/state.py 逐字核对；测试 `assert 't1' not in out['task_results']` 才能发现“清空失败”这种静默 bug。
+
+### 3. 计数上限口径与测试不一致
+- 现象：`can_replan(3)` 在 `<= MAX_RESEARCH_ROUNDS` 下为 True，而旧测试断言 `not can_replan(3)` 失败；同时图里 `reflection_node` 先自增计数，路由直接 `can_*(count)`，和最初“executor/replanner 自增”的注释不一致。
+- 原因：`MAX_RESEARCH_ROUNDS=3` 到底是“总研究轮次 ≤ 3（最多 2 次 replan）”还是“最多 3 次 replan”没先定死；计数器归属也没先定。
+- 解决：最终定义 `MAX_RESEARCH_ROUNDS` 表示允许的重规划次数上限：reflection 输出 REPLAN 时 `replan_count += 1`，路由 `can_replan(replan_count)`，1/2/3 允许、4 阻止（初始计划 + 3 次重规划 = 4 份计划）；`can_retry(1/2/3)` 对应最多 2 次重试；同步改 `test_retry.py`、`docs/reflection-design.md` 和 state 注释。
+- 教训：上限常量名要和语义一起写进文档；计数器归属（谁 +1、路由传 count 还是 count+1）只能选一种并全链路对齐。
+
+### 4. 测试文件半成品/语法错误会中断整个套件收集
+- 现象：`tests/test_graph.py` 停在 `fake = ` 且 `def test_normal():` 无函数体 → pytest collection error，连已有 27 个单测也不跑；`test_replan` 缺 mock `planner_llm` 和断言。
+- 原因：先写局部测试，未完成就运行；没有把断言和 mock 依赖补齐。
+- 解决：补全 6 个场景测试：happy path、retry 一次、replan 一次、空计划、retry 上限（`retry_count=3`、search 调 3 次）、replan 上限（`replan_count=4`、planner_llm.invoke 调 3 次）；用 `MagicMock` 替换 `planner_llm`；测试结果 33 passed, 2 deselected。
+- 教训：测试也是代码，半成品同样会阻断 CI；每完成一个场景就单独跑 `pytest tests/test_xxx.py -q`。
+
+### 5. 真实运行链路耗时较长，手动入口需可观测
+- 现象：`python -m app.main` 跑真实 Planner/Tavily/抓取/总结/合成/反思，首次启动时工具调用被取消后没有输出文件；需要确认流程和指标。
+- 原因：真实链路串行且包含多次外部 API 调用，缺少进度日志/超时控制。
+- 解决：用后台方式运行并把标准输出/指标写入 `outputs/day6_run.log` / `outputs/day6_research_run.json`；README 记录实际耗时与指标。
+- 教训：长耗时真实任务要后台运行 + 落盘 + 记 metrics；单元测试用 mock 保持秒级，真实联调单独标记 `integration`。
 
 ## 经验沉淀
 

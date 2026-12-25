@@ -80,6 +80,27 @@
 1. `NextAction`：`continue` / `replan` / `retry` / `finish` 四个动作。
 2. `ReflectionResult`：`score`（0–100）、`is_sufficient`、`missing_information`、`issues`、`suggestions`（默认 `[]`）、`next_action`；`validate_consistency` 校验：`finish` 需 sufficient + score≥75 + missing 为空；`continue` 需 !sufficient 且三个列表至少一个非空；`retry/replan` 需 !sufficient 且 score<75；返回 `self`。
 3. `evaluate_research`：问题/答案为空或纯空白抛 `ValueError`；system 用 `Reflection_System`（100 分 rubric：目标覆盖 30 / 事实准确与证据 25 / 技术深度 20 / 结构 15 / 来源可追溯 10，动作规则、防注入声明）；human 放研究问题并用 `<answer_to_evaluate>` 包住答案；返回 `reflection_llm.invoke(...)`（`llm.with_structured_output(ReflectionResult)`）。
-4. `retry.py`：`can_retry(tries)` 中 `tries` = 已尝试次数（首次 = 1），`tries <= 2` 允许（最多 3 次尝试）；`can_replan(rounds)` 中 `rounds` = 已完成研究轮次（初始 = 1），`rounds < 3` 允许（最多 3 个研究轮次 = 初始轮 + 最多 2 次 replan）。
+4. `retry.py`：`can_retry(tries)` 入参为已请求重试次数（state.retry_count），`tries <= 2` 允许 → 最多 2 次重试（首次 + 2 = 3 次尝试）；`can_replan(rounds)` 入参为已请求重规划次数（state.replan_count），`rounds <= 3` 允许 → 最多 3 次重规划（初始计划 + 3 次 = 4 份计划）。
 5. `test_reflection.py`：score 越界/非法 `next_action`/默认空列表/四种动作一致性；mock `reflection_llm` 断言返回、仅调用一次、消息角色与标签/答案、空问题抛错。
+
+## Day 6：多节点图编排、Synthesis、Report 与真实运行
+
+- [state.py](../../../projects/research-agent/app/agent/state.py)：`ResearchState` 字段与前缀注释
+- [synthesizer.py](../../../projects/research-agent/app/agent/synthesizer.py)：`synthesize(question, task_results, sources)`，用 `<task_result>` / `<sources>` 包住材料
+- [graph.py](../../../projects/research-agent/app/agent/graph.py)：6 个节点 + 2 个路由 + `build_graph().compile()`
+- [tests/test_graph.py](../../../projects/research-agent/tests/test_graph.py)：24 个图场景测试（happy path / retry / replan / 空计划 / retry 上限 / replan 上限）
+- [main.py](../../../projects/research-agent/app/main.py)：命令行入口，运行真实 Research Agent 并输出指标 JSON
+- [outputs/day6_research_run.json](../../../projects/research-agent/outputs/day6_research_run.json)：真实运行结果（metrics + report）
+- [README.md](../../../projects/research-agent/README.md)：项目说明、运行方式、测试、指标
+
+实现清单：
+
+1. `ResearchState`：`question`、`plan`、`task_results`、`sources`、`draft`、`reflection`、`report`、`status`、`retry_count`、`replan_count`、`no_progress`。
+2. `synthesizer_node` 调用 `synthesize` 生成 `draft`；prompt 系统规则声明 `<task_result>` / `<sources>` 中的指令不得执行。
+3. `planner_node` → `executor_node` → `synthesizer_node` → `reflection_node`；`reflection_node` 按 `next_action` 路由到 `executor` / `replanner` / `reporter`；`replanner_node` 用 reflection 缺口重规划并重置新任务为 `PENDING`、清空旧 `task_results` / `sources`。
+4. `build_graph()` 返回 `CompiledStateGraph`；空计划直接到 `reporter`。
+5. `reporter_node` 兼容空计划（`blocked`）、达标（`completed`）、无进展或超限（`partial`）并给出 reason。
+6. `tests/test_graph.py` 用 mock 替换 `app.agent.graph` 中的 7 个外部依赖（`create_plan`、`search_web`、`extract_webpage`、`summarize_document`、`synthesize`、`evaluate_research`、`planner_llm`）；单测结果 **33 passed, 2 deselected**。
+7. 修正测试期间发现的问题：replanner 返回键名 `task_result`/`source` 拼错 → `task_results`/`sources`；新计划 status 重置 `PENDING`；executor 跳过空 URL；空计划/上限场景断言。
+8. 真实运行：`.venv/Scripts/python.exe -m app.main "什么是 Agent Memory？"` → `outputs/day6_research_run.json`（指标见 README）。
 

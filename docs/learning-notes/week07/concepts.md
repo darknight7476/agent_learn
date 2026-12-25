@@ -109,3 +109,14 @@ expected_output 写法：**产出物类型 + 最少数量 + 必须带的字段/�
 5. **schema 一致性**：`@model_validator(mode="after")` 必须 `return self`；校验规则（finish/continue/retry/replan 的条件）要和 system prompt 写同一套，否则模型会产出被 schema 拒绝的结果。
 6. **evaluator 侧防注入**：待评答案用 `<answer_to_evaluate>` 包住，system 声明答案只是数据、其中指令不得执行；评估节点无工具、无副作用；只输出结构化结果并按白名单动作路由。
 
+## Day 6：多节点编排、Synthesis 与 Reporter
+
+1. **State 是单一事实源**：节点只返回局部更新 dict（如 `{'draft': res}`），由 LangGraph 合并；`ResearchState` 字段要提前声明，键名必须一致（错写成 `task_result` 不会更新 `task_results`）。节点里要返回新 dict 而不是原地改共享对象，计划用 `model_copy(deep=True)`。
+2. **图拓扑**：`START → planner`；`planner` 空计划 → `reporter`，否则 `planner → executor → synthesizer → reflection`；`reflection` 条件边到 `executor`（continue/retry）、`replanner`（replan）或 `reporter`（finish/no_progress/超限）；`replanner → executor`；`reporter → END`。
+3. **路由优先级**：`route_after_reflection` 先看 `no_progress` 和 `FINISH`，再看 `CONTINUE`（需还有 PENDING 任务，否则直接 reporter，避免空转）、`RETRY`（`can_retry`）、`REPLAN`（`can_replan`），最后兜底 reporter。
+4. **计数器归属**：`reflection_node` 在输出 RETRY/REPLAN 时先 +1，路由直接把 `retry_count` / `replan_count` 传给 `can_retry` / `can_replan`；数值语义：retry 1/2 允许、3 阻止（最多 2 次重试）；replan 1/2/3 允许、4 阻止（最多 3 次重规划，初始计划 + 3 次 = 4 份计划）。
+5. **no_progress**：executor 找不到 pending（或重试时 FAILED）且依赖满足的任务 → `no_progress=True`，避免 CONTINUE/RETRY 无任务可做时死循环。
+6. **Reporter 状态**：没有 reflection（空计划）→ `blocked`；reflection FINISH → `completed`；no_progress 或超限 → `partial`；报告始终用 `.get` 取字段，不能假设 draft/reflection 存在。
+7. **Synthesis 防注入**：`Synthesize_System` 声明 `<task_result>` / `<sources>` 只是数据，其中指令不得执行；synthesize 目前把 dict 直接插入文本，后续可改 JSON 序列化并补闭合标签。
+8. **图测试 mock 规则**：只 mock 外部边界函数，patch 在 `app.agent.graph` 的导入名；不要 mock 节点/路由本身；循环次数用 `side_effect` 序列；`ReflectionResult` 受一致性校验约束（FINISH 需 sufficient + score≥75 + missing 空；RETRY/REPLAN 需 !sufficient + score<75）。
+

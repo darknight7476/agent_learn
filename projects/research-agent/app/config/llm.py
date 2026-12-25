@@ -8,3 +8,4 @@ llm = ChatOpenAI(
     base_url=setting.DEEPSEEK_URL,
     temperature=0,
 )
+

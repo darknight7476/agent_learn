@@ -35,3 +35,9 @@
 ## 数据流一句话
 
 `graph.invoke(输入)` → super-step 内节点返回局部更新 dict → reducer 合并进 State channel → 条件边路由到下一个节点 → 到达 `END` 返回最终 State。
+
+## Day 6 对照（落地 `app/agent/graph.py`）
+
+- `StateGraph(ResearchState)` + `add_node(...)` 注册 6 个节点；`START → planner`；`add_conditional_edges('planner', route_after_planner)` 返回 `'reporter'` / `'executor'`；`add_conditional_edges('reflection', route_after_reflection)` 返回 `'executor'` / `'replanner'` / `'reporter'`。
+- 节点返回局部 dict（如 `{'draft': res}`）由 LangGraph 合并进 State；`ResearchState(TypedDict, total=False)` 的 key 必须在 State 中声明，return dict 中拼错的 key（曾出现 `task_result` / `source`）不会更新对应字段，且没有编译错误提醒。
+- 最后必须 `.compile()` 才得到可 `invoke` 的 `CompiledStateGraph`；实际运行 `build_graph().invoke({'question': ...})` 返回最终 State，`status` / `plan` / `sources` / `report` 都在里面。

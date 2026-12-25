@@ -62,8 +62,9 @@ executor / synthesizer → reflection → 按 next_action 条件路由
 
 `app/utils/retry.py`：`MAX_RETRIES = 2`、`MAX_RESEARCH_ROUNDS = 3`。
 
-- `can_retry(tries)`：`tries` 表示已尝试次数（首次尝试 = 1），返回 `tries <= 2`；即第 1、2 次尝试后还可重试，第 3 次尝试后不允许 → **最多 3 次尝试（首次 + 2 次重试）**。测试：`can_retry(1)`、`can_retry(2)` 为 True，`can_retry(3)` 为 False。
-- `can_replan(rounds)`：`rounds` 表示已完成的研究轮次（初始轮 = 1），返回 `rounds < MAX_RESEARCH_ROUNDS`；即完成第 1、2 轮后允许 replan，完成第 3 轮后不允许 → **最多 3 个研究轮次（初始轮 + 最多 2 次 replan）**。测试：`can_replan(1)`、`can_replan(2)` 为 True，`can_replan(3)`、`can_replan(4)` 为 False。
+- 图 State 中的计数器（与 `graph.py` 一致）：`retry_count` / `replan_count` 初始 0，含义是“已请求的重试/重规划次数”，由 `reflection_node` 在输出 `next_action=RETRY/REPLAN` 时 +1；`route_after_reflection` 直接把 `retry_count` 传给 `can_retry(...)`、把 `replan_count` 传给 `can_replan(...)`。
+- `can_retry(tries)`：入参 `tries` 是已请求重试次数（来自 `state.retry_count`），返回 `tries <= MAX_RETRIES` → 1、2 允许，3 不允许 → **最多 2 次重试（首次执行 + 2 次重试 = 3 次尝试）**。
+- `can_replan(rounds)`：入参 `rounds` 是已请求重规划次数（来自 `state.replan_count`），返回 `rounds <= MAX_RESEARCH_ROUNDS` → 1、2、3 允许，4 不允许 → **最多 3 次重规划（初始计划 + 3 次 replan = 4 份计划）**。注意：`MAX_RESEARCH_ROUNDS = 3` 在这里表示“允许的重规划次数上限”，不是“总研究轮次 ≤ 3”。
 - 超限行为（Day6 路由）：`can_retry` 为 False 时不再重试；`can_replan` 为 False 时不再重规划；都停止循环、用现有结果进入 reporter，并在报告中标注未达标/阻塞，禁止无限循环。
 
 ## 7. 提示注入防护（evaluator 侧）
@@ -79,9 +80,9 @@ executor / synthesizer → reflection → 按 next_action 条件路由
 |---|---|
 | `tests/test_reflection.py::test_schema_create` | score=-1/101 拒绝；非法 `next_action` 拒绝；默认空列表；`finish`/`continue`/`retry`/`replan` 的正反例 |
 | `tests/test_reflection.py::test_agent_reflection` | mock `reflection_llm`，返回指定 `ReflectionResult`；断言只调用一次；消息含 system/human 角色、问题、`<answer_to_evaluate>` 标签和答案；空问题抛 `ValueError` |
-| `tests/test_retry.py` | `can_retry(1/2 True, 3 False)`、`can_replan(1/2 True, 3/4 False)` 的边界 |
+| `tests/test_retry.py` | `can_retry(1/2 True, 3 False)`、`can_replan(1/2/3 True, 4 False)` 的边界 |
 
-当前结果：`uv run pytest -q -m "not integration"` → **26 passed, 2 deselected**。
+当前结果：`uv run pytest -q -m "not integration"` → **27 passed, 2 deselected**。
 
 尚未做（可选/后续）：真实 LLM 的 `@pytest.mark.integration` 测试——分别评一份完整答案和一份一句话答案，断言前者的分数更高、后者不会是 `finish`。
 
