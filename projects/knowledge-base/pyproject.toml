@@ -1,5 +1,5 @@
 [project]
-name = "konwledge-base"
+name = "knowledge-base"
 version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
@@ -9,6 +9,12 @@ authors = [
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=2.4.6",
+    "pymupdf>=2.3",
+    "pytest>=9.2.0",
+    "qdrant-client>=1.21.0",
+    "sentence-transformers>=6.3.0",
+    "torch==2.14.1",
+    "torchvision==0.29.1",
 ]
 
 [project.scripts]
@@ -19,3 +25,17 @@ build-backend = "uv_build"
 
 [tool.uv]
 package = false
+
+[[tool.uv.index]]
+name = "pytorch-cu130"
+url = "https://download.pytorch.org/whl/cu130"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu130" }
+torchvision = { index = "pytorch-cu130" }
+
+[dependency-groups]
+dev = [
+    "ruff>=0.17.8",
+]
