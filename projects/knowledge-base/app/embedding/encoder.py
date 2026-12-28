@@ -35,14 +35,3 @@ class EmbeddingEncoder:
         # 返回维度
         return self.model.get_embedding_dimension()
 
-
-if __name__ == '__main__':
-    encoder = EmbeddingEncoder("BAAI/bge-small-zh-v1.5", device="cuda")
-    text_list = ['你好','天气不错']
-    embedding = encoder.encode_text('你好')
-    print(f'单条编码向量shape:{embedding.shape}')
-    embedding = encoder.encode_batch(text_list)
-    print(f'批量编码向量shape:{embedding.shape}')
-    print(f"模型编码维度：{encoder.get_dimension()}")
-    norm = np.linalg.norm(embedding, axis=1)
-    print(norm)

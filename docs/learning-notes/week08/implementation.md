@@ -7,8 +7,7 @@
 
 实现清单：
 
-1. `cosine_similarity(a, b)`：点积 / (模长乘积)，零模长返回 0.0，返回 Python float。
-2. 三组测试：缩放向量（余弦 1.0、点积 28）、相近向量（0.9960）、正交向量（0.0），打印余弦/点积/欧氏距离。
+1. `cosine_similarity(a, b)`：点积 / (模长乘积)，零模长返回 0.0，返回 Python float。。
 3. 实验结论：缩放后点积变（14→28）余弦不变——"点积受模长影响、余弦只看方向"的实证。
 
 ## Day 2：EmbeddingEncoder（BGE 本地 GPU 封装）
@@ -22,7 +21,20 @@
 2. `encode_text(text)`：单条编码，显式 `normalize_embeddings=True`，返回 `(512,)`。
 3. `encode_batch(texts, batch_size=16)`：批量编码，同样归一化，返回 `(N, 512)`。
 4. `get_dimension()`：从模型取维度（`get_embedding_dimension()`），不硬编码。
-5. 环境事实：torch 2.14.1+cu130（uv + pyproject 单一真源，不走 pip）、驱动 581.08、RTX 3060 Laptop 6GB。
-6. 验收输出：单条 `(512,)`、批量 `(2, 512)`、维度 512、逐行 norm `[1.0, 0.99999994]`。
+
+## Day 3：PDF 解析、文本清洗与 Chunking
+
+- [parser.py](../../../projects/knowledge-base/app/ingestion/parser.py)：`parse_pdf` 按页解析（pymupdf + 上下文管理器）
+- [cleaner.py](../../../projects/knowledge-base/app/ingestion/cleaner.py)：`clean_text` 五步清洗（哨兵保护段落）
+- [chunker.py](../../../projects/knowledge-base/app/ingestion/chunker.py)：`TextChunker` 滑窗分块 + 尾部合并策略
+- [test_chunk.py](../../../projects/knowledge-base/tests/test_chunk.py)、[test_cleaner.py](../../../projects/knowledge-base/tests/test_cleaner.py)：单测
+- [test_encoder.py](../../../projects/knowledge-base/tests/test_encoder.py)：Encoder GPU 集成测试（integration 标记）
+
+实现清单：
+
+1. `parse_pdf`：返回 `page / text / source(Path.name)`；`with pymupdf.open` 管理句柄；异常包装为 `ValueError(...) from e` 保留异常链与路径；空白页保留。
+2. `clean_text`：统一 `\r\n`/\r → 正则去控制字符 → `\n{2,}` 替换哨兵 `\x01` → 中英文分支处理单换行 → 还原哨兵 → `\t` 转空格并压缩 → strip。
+3. `TextChunker`：步长 `size - overlap` 滑窗，`0 <= overlap < size` 校验；尾部 `< min_chunk` 且 `<= overlap` 直接 `break`（已在上块内），超出重叠部分才拼回；`chunk_index` 用 `len(res)` 保证连续。
+
 
 

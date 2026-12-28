@@ -1,0 +1,36 @@
+import logging
+import re
+
+logger = logging.getLogger(__name__)
+
+def clean_text(text: str) -> str:
+    """单页文本清洗。"""
+    # 统一换行：\r\n、\r → \n
+    text = text.replace("\r\n", "\n")
+    logger.debug(f"统一换行后：{text}")
+    text = text.replace("\r", "\n")
+    logger.debug(f"统一后：{text}")
+    # 去控制字符（\t 等；注意保留 \n！）
+    text = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]","", text)
+    logger.debug(f"去控制字符后：{text}")
+    # 连续换行（2+）先规整成一个段落分隔符（如 "\n\n"）
+    text = re.sub(r"\n{2,}", "\x01", text)
+    logger.debug(f"规整段落分隔符后：{text}")
+    # 段内折行：单个换行——中文直接拼接、英文换成空格
+    if len(re.findall(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]", text)) > len(re.sub(r"[\s\x01]", "", text)) * 0.8:
+        text = text.replace('\n', '')
+    else:
+        text = text.replace('\n', ' ')
+    logger.debug(f"段内折行后：{text}")
+    text = re.sub(r"\x01", "\n\n", text)
+    logger.debug(f"恢复哨兵后：{text}")
+    # 多空格压成一个；strip；全空返回 ""
+    text = text.replace('\t', ' ')
+    text = re.sub(r"[ ]{2,}", " ", text).strip()
+    if not text:
+        return ""
+    return text
+
+if __name__ == '__main__':
+    text = "你好\r\n世界\n这是第二行\n\n\n\n第三段\t结束  多   空格"
+    print(clean_text(text))
