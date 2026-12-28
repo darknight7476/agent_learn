@@ -90,4 +90,28 @@
 - 解决：仅当尾块长度 `> overlap`（确实有超出上块末尾的新字符）时才 `+=`，否则直接 `break`；补 `test_last_chunk` 并跑 1..1999 长度全扫描 0 异常。
 - 教训：“合并小块”听起来天经地义，但滑窗有重叠时尾块可能已经在上一块里——改数据前先想清楚覆盖区间。
 
+## Day 4：Qdrant 基础与 QdrantStore
+
+### 1. 测试名为 `no_duplicate` 却只做了一次插入
+
+- 现象：`test_upsert_no_duplicate` 首次 `add_points` 后断言 `count == 3`，第二次重复 upsert 没写，payload 也没读回验证。
+- 原因：测试名与函数体脱节；第一次插入当然等于 3，即使 `add_points` 每次换随机 id 插入的错误实现也能 PASS。
+- 解决：同一批 `point` 调两次 `add_points`，中间改一条的 payload；断言 `count == 3` 且 `retrieve` 取回新 payload（证明覆盖而非跳过）。
+- 教训：测试名写的性质必须真被断言到；测幂等要验证“多调用一次后状态不变”，不是“调用一次状态对”。
+
+### 2. 向量写成 `[np.random.random()] * 512` + 随机种子丢弃
+
+- 现象：列表乘整数导致 512 维全是同一个随机数（方向完全相同）；`np.random.default_rng(42)` 创建后未赋值，实际用的是未播种的全局随机。
+- 原因：把列表重复 `*` 当成逐元素数值生成；生成器实例未保存。
+- 解决：`rng = np.random.default_rng(42)`，向量写 `rng.random(512).tolist()`，payload `text` 放真实字符串。
+- 教训：列表 `* N` 是复制不是运算；测试向量要有方向区分度，否则以后检索测试全是 1.0 相似度、掩盖检索逻辑错误。
+
+### 3. 误以为改 `distance` 代码重跑即生效、参数存 txt
+
+- 现象：延伸题答“参数存专用 txt 文件，改 distance 重跑 create_collection 新参数生效”。
+- 原因：忽略了 `create_collection` 开头幂等检查的 `return` 拦截，且不知配置存储位置。
+- 解决：实测 `get_collection_info().config.params.vectors` 可读回元数据；理解已存在时函数提前 return，改 size/distance 必须删 collection 重建或换名。
+- 教训：配置改了没生效先查“代码走到执行那一步了吗”——幂等 return / 缓存 / 存在性判断是最常见的拦截点。
+
+
 

@@ -36,5 +36,16 @@
 2. `clean_text`：统一 `\r\n`/\r → 正则去控制字符 → `\n{2,}` 替换哨兵 `\x01` → 中英文分支处理单换行 → 还原哨兵 → `\t` 转空格并压缩 → strip。
 3. `TextChunker`：步长 `size - overlap` 滑窗，`0 <= overlap < size` 校验；尾部 `< min_chunk` 且 `<= overlap` 直接 `break`（已在上块内），超出重叠部分才拼回；`chunk_index` 用 `len(res)` 保证连续。
 
+## Day 4：QdrantStore（向量库封装）
+
+- [qdrant_store.py](../../../projects/knowledge-base/app/vectorstore/qdrant_store.py)：`QdrantStore` 类（默认 collection `knowledge_base`、dim 512、COSINE）
+- [test_qdrant_store.py](../../../projects/knowledge-base/tests/test_qdrant_store.py)：3 条 `:memory:` 本地单测
+
+实现清单：
+
+1. `__init__(collection_name, dimension=512, path="./qdrant_data")`：封装 `QdrantClient(path=path)`，测试传 `":memory:"`。
+2. `create_collection()` / `delete_collection()`：均先 `collection_exists` 判断，实现创建与删除双幂等。
+3. `add_points(points)`：批量 `upsert`；`get_collection_info()`：返回 `client.get_collection(...)`。
+
 
 

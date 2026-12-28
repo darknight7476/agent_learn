@@ -165,3 +165,39 @@ Embedding 是检索侧的编码器，LLM 是生成侧的"说话的人"；本周 
 4. 尾块拼回前先问：重叠区是不是已经把它包住了？
 5. 字符串边界用切片起点区间，字符串路径用 `Path.name`，不用 `strip`/`[-1]`。
 
+## Day 4：Qdrant 基础与 Collection 管理
+
+### 数据模型与 Local / Server 模式
+
+- 模型三件套：Collection（向量集合，建时定 `size` 与 `distance`，无列 schema）、Point（`id` + `vector` + `payload`）、Payload（任意 JSON，原文与元数据随向量一起存，检索命中直接返回，免回查）。
+- Point `id` 只收**无符号整数或 UUID**（UUID 字符串可直接传，如 `uuid.uuid5` 生成的）。
+- Local 模式三种初始化：`QdrantClient(":memory:")`（内存，进程退出即失，单测首选）、`QdrantClient(path="./qdrant_data")`（本地磁盘持久化，开发用）、`QdrantClient(url="http://localhost:6333")`（Server）。
+- Local vs Server：Local 是**进程内嵌库**（独占文件锁、随进程生死、单客户端），适合开发原型与测试；Server 是**常驻数据库服务**（REST/gRPC 多客户端并发、独立生命周期），适合规模化。瓶颈在并发服务模型与生命周期，不在硬盘容量。
+
+### 幂等与覆盖语义
+
+- `upsert` = update or insert：按 `id` 判断，存在则**整条覆盖**（含 payload），不存在则插入。
+- `uuid4` 重复 ingest：同一文档 N 块每次生成新 id → 点数量从 N 翻倍到 2N；`uuid5(命名空间, key)` 同输入恒定 UUID → 重灌总数仍 N（原地覆盖）。
+- `uuid5` 防不住的残留：文档改版块数变少时，旧多余 id 不会出现在新批次里，成为孤儿脏数据——更新文档的标准动作是**先按文档删旧点再写新点**。
+- 删除 collection：加 `collection_exists` 保护使 `delete` 也幂等。
+
+### 归一化、COSINE 与距离度量（官方实锤）
+
+- Qdrant 官方 Collections 文档：`Distance.COSINE` 内部实现为点积，向量在 **upload 时由 Qdrant 自动归一化**；`Distance.DOT` **不做**归一化（保留模长影响）。
+- Encoder 统一归一化的护城河：向量在应用层已归一化 → 无论 collection 选 COSINE 还是 DOT，点积都等于余弦，换度量不炸。
+
+### 参数配置与读取 API
+
+- `size` / `distance` 存在 Qdrant collection 元数据里（`get_collection(...).config.params.vectors` 可读回 `.size`、`.distance`），不是外部 txt；原地不可改。
+- 改配置陷阱：`create_collection` 幂等检查一旦 `collection_exists` 直接 `return`，新参数**根本没机会发给 Qdrant**——改维度/度量必须删 collection 重建或换 collection 名。
+- 读点 API：`retrieve(ids=[...], with_payload=True, with_vectors=False)` 按 ID 精确取；`scroll(limit=..., with_vectors=False)` 翻页遍历返回 `(records, next_offset)`。查 payload 关掉 `with_vectors` 省时省传输。
+- `count(collection_name).count` 是精确点数；`get_collection().points_count` 文档标注为近似值。
+
+### Day 4 沉淀（口诀）
+
+1. Local 是进程内的库，Server 是常驻的服务——差在并发，不差在磁盘。
+2. `upsert` 按 id 覆盖：uuid5 防重复灌入，防不住改版残留——更新先删旧再写新。
+3. 幂等 return 挡住重复建表，也挡住你改配置；改 size/distance 只能删了重建。
+4. 查点用 retrieve（按 ID）或 scroll（翻页），只看文本记得 `with_vectors=False`。
+
+
