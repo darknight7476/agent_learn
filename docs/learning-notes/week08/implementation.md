@@ -64,5 +64,19 @@
 3. 真实入库 + 幂等验证
 4. 真实检索输出带 Source / Page / Score(4位小数) / Text；交互模式循环输入与 `store.close()` 正常。
 
+## Day 6：多格式解析入库与检索效果评测
+
+- [parser.py](../../../projects/knowledge-base/app/ingestion/parser.py)：新增 `parse_text_file`（utf-8-sig 读 md/markdown/txt/mdx，page=1 占位）与 `parse_file` 按后缀分发
+- [cleaner.py](../../../projects/knowledge-base/app/ingestion/cleaner.py)：`clean_text` 新增 `merge_line` 分支（非 PDF 保留换行、压 `\n{3,}`）及 `clean_markup`（去 `{* *}`、frontmatter、常见 JSX 标签壳与 MDX 注释）
+- [ingest.py](../../../projects/knowledge-base/scripts/ingest.py)：支持 5 种后缀白名单、`rebuild` 清库重建开关、按 `file_type` 与相对 `doc_path` 入库（实测 29 份文档 2610 chunk 连跑两次总数恒为 2610）
+- [evaluate.py](../../../projects/knowledge-base/scripts/evaluate.py)：15 题批量检索并导出原始 JSON 与人工判卷 Markdown（一次加载模型循环 15 题）
+- 考题与报告：`data/eval_questions.json`（本地评测数据不入 git）、[comparison_report.md](../../../projects/knowledge-base/outputs/comparison_report.md)
+
+实测指标（29 份：8 md + 19 mdx + 2 pdf，BGE-small-zh-v1.5）：
+
+1. 客观来源命中率（改进前 → 改进后）：Top-1 80.0% → 80.0%，Top-3 86.7% → 86.7%，Top-5 93.3% → 93.3%。
+2. 人工内容相关性（改进前 → 改进后）：Top-1 60.0%（9/15）→ 73.3%（11/15），Top-3 73.3%（11/15）→ 80.0%（12/15），Top-5 80.0%（12/15）→ 86.7%（13/15）。
+3. 已知遗留问题：FastAPI `docs_src` 外部代码未入库（Q01 仍全 ×）、HTML `<dfn>` / `{ #锚点 }` / `///` 与 MDX `:::` 指令残留、纯安装代码块干扰、中文跨语言分数低 0.1~0.17、固定 500 字切分与相邻块扎堆。
+
 
 
