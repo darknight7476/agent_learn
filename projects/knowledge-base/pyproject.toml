@@ -1,7 +1,7 @@
 [project]
 name = "knowledge-base"
 version = "0.1.0"
-description = "Add your description here"
+description = "Local knowledge base RAG retrieval prototype (Week 8)"
 readme = "README.md"
 authors = [
     { name = "darknight7476", email = "3460331916@qq.com" }
