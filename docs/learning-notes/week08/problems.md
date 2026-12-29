@@ -113,5 +113,29 @@
 - 解决：实测 `get_collection_info().config.params.vectors` 可读回元数据；理解已存在时函数提前 return，改 size/distance 必须删 collection 重建或换名。
 - 教训：配置改了没生效先查“代码走到执行那一步了吗”——幂等 return / 缓存 / 存在性判断是最常见的拦截点。
 
+## Day 5：端到端串联与排错
+
+### 1. 三处小错叠加成“静默全失败”（math= 拼错 + except 吞异常 + logger.info 不输出）
+
+- 现象：未实测前代码若直接跑 ingest，`FieldCondition(math=...)` 必抛 ValidationError（实测验证），被单文件 `except Exception` 全收进 `fail_files`，而 logger 默认级别 WARNING 导致结果一行不打印——表现是“跑完了、没报错、库里空的”。
+- 原因：三个局部看似无害的问题在同一链路上叠加；异常隔离机制掩盖了全量失败。
+- 解决：`math` 改 `match`；用 `app/logging.py` 配好 StreamHandler 与 INFO 级别；失败列表打印具体 `error` 信息。
+- 教训：排错口诀实战——不要凭感觉改，先让失败“可见”（打印 fail_files 原始原因）；批处理吞异常时必须配套失败原因日志或失败率告警。
+
+### 2. 批次列表在循环里用 `=` 重新赋值，只入库最后一批
+
+- 现象：`for start in range(...)` 内写 `points = [PointStruct(...)]`，循环外一次 `add_points(points)`——100 块只进最后一批。
+- 原因：覆盖了累积变量，而日志统计的 `chunk_count` 却是全量，数据残缺不易察觉。
+- 解决：循环外 `points = []`，循环内 `points.extend([...])`，非空检查后统一 delete + add。
+- 教训：分清“单文件累积列表”与“单批次切片列表”的作用域；入库后核对 `库里 count 增量 == chunk 总数` 是最直接的护栏。
+
+### 3. mock 断言外层套 assert 与空壳测试函数
+
+- 现象：`assert encoder.encode_query.assert_not_called()` 恒失败；`def test_retrieve_formats_hits():` 空壳导致 IndentationError（空 `__main__` 块后第二次犯）。
+- 原因：`assert_not_called()` 成功返回 None，外层 `assert None` 为假；测试没写完先交差。
+- 解决：去掉外层 assert 直接裸调断言方法；补齐 `MagicMock` 返回值配置与字段字典相等断言（实测 10 passed in 1.33s）。
+- 教训：mock 的 `assert_*` 方法是“执行断言”不是“返回布尔值”；写完函数先写 `pass` 或最小断言保证文件随时可编译可跑。
+
+
 
 

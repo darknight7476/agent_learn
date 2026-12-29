@@ -47,5 +47,22 @@
 2. `create_collection()` / `delete_collection()`：均先 `collection_exists` 判断，实现创建与删除双幂等。
 3. `add_points(points)`：批量 `upsert`；`get_collection_info()`：返回 `client.get_collection(...)`。
 
+## Day 5：入库与 Top-K 检索端到端串联
+
+- [config.py](../../../projects/knowledge-base/app/config.py)：`Setting`（pydantic-settings 从 `.env` 加载 7 个配置项）
+- [encoder.py](../../../projects/knowledge-base/app/embedding/encoder.py)：新增类常量 `QUERY_INSTRUCTION` 与 `encode_query`
+- [qdrant_store.py](../../../projects/knowledge-base/app/vectorstore/qdrant_store.py)：新增 `search` / `delete_by_doc_path` / `close`
+- [retriever.py](../../../projects/knowledge-base/app/retrieval/retriever.py)：`Retriever.retrieve`（依赖注入）
+- [logging.py](../../../projects/knowledge-base/app/logging.py)：`setup_logging` / `get_logger`
+- [ingest.py](../../../projects/knowledge-base/scripts/ingest.py)、[search.py](../../../projects/knowledge-base/scripts/search.py)：入库与检索 CLI 入口
+- [test_retrieval.py](../../../projects/knowledge-base/tests/test_retrieval.py)：MagicMock 纯单测 2 条
+
+实现清单与实测指标：
+
+1. 静态检查
+2. 纯单测（我独立复跑）
+3. 真实入库 + 幂等验证
+4. 真实检索输出带 Source / Page / Score(4位小数) / Text；交互模式循环输入与 `store.close()` 正常。
+
 
 

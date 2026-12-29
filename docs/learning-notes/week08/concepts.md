@@ -200,4 +200,45 @@ Embedding 是检索侧的编码器，LLM 是生成侧的"说话的人"；本周 
 3. 幂等 return 挡住重复建表，也挡住你改配置；改 size/distance 只能删了重建。
 4. 查点用 retrieve（按 ID）或 scroll（翻页），只看文本记得 `with_vectors=False`。
 
+## Day 5：文档向量化、批量入库与 Top-K 检索串联
+
+### 分层与数据流
+
+```text
+ingest.py : data/raw PDF → parse_pdf → clean_text → chunker → 补 doc_path → Encoder.encode_batch
+            → 内存构造全部 PointStruct → delete_by_doc_path → add_points(upsert)
+search.py : 用户 query → Retriever.retrieve → Encoder.encode_query(拼查询指令前缀+归一化)
+            → QdrantStore.search(query_points) → 格式化 {text, source, page, score}
+```
+
+- `config.py`：用 `pydantic-settings` 统一读 `.env`（COLLECTION_NAME / VECTOR_SIZE / QDRANT_PATH / BATCH_SIZE / CHUNK_SIZE / CHUNK_OVERLAP / MODEL_NAME），`BASE_DIR` 定位 `.env`，`extra='ignore'`。
+- 依赖注入：`Retriever(encoder, store)` 外部传入，内部不自己 new——测试可传 MagicMock，生产传真对象，无需改 Retriever 代码。
+- 职责边界：**向量库 API 只出现在 vectorstore 层**（`QdrantStore.search` / `delete_by_doc_path`），Retriever 不直接摸 `store.client`。
+- 查询指令前缀归宿：`EmbeddingEncoder.QUERY_INSTRUCTION`（类常量）+ `encode_query()` 具名方法；文档侧 `encode_text` / `encode_batch` 不加前缀。
+- 边界口诀：**向量长什么样归 Encoder 管；拿什么文本去查、查回来怎么排归 Retriever 管**（查询改写与 Reranker 未来放 Retriever，不进 Encoder）。
+
+### 幂等入库与失败原子性设计
+
+- 稳定 ID：`uuid.uuid5(uuid.NAMESPACE_URL, f'{doc_path}::{page}::{chunk_index}')`（`doc_path` 用 `relative_to(raw_dir).as_posix()`，避免同名不同目录撞 ID）。
+- 先删后写防孤儿：先 `delete_by_doc_path`（`FilterSelector(Filter(must=[FieldCondition(key='doc_path', match=MatchValue(...))]))`）清旧点，再 upsert 新点。
+- 失败原子性窗口最小化：先**全部批次在内存编码并构造好 PointStruct 列表**（失败则走 except 不删旧数据），再紧邻执行 delete + add。
+- 分批编码、统一 upsert：批次循环内用 `points.extend(...)` 累加（不能用 `=` 覆盖，否则只剩最后一批）。
+- 文件级异常隔离：单文件失败记入 `fail_files` 不中断全局；统计口径 `file_count = len(pdfs)`，保证 `总数 = 成功 + 失败`。
+
+### 工程细节备忘
+
+- 入口命令：模块方式运行 `uv run python -m scripts.ingest` / `-m scripts.search`（直接 `python scripts/ingest.py` 会把 `scripts/` 放进 `sys.path[0]` 导致找不到 `app`）。
+- 日志：`app/logging.py` 封装 `setup_logging()`（挂 StreamHandler、防重复 handler、`setLevel`）保证 `logger.info` 可见（默认 root WARNING 会吞掉 info）。
+- `QdrantClient.__del__` 退出时报 `sys.meta_path is None`：解释器关闭拆导入器早于对象析构的噪音，upsert `wait=True` 已落盘；显式加 `store.close()`（包 `client.close()`）在退出前主动关库释放文件锁。
+- Mock 测试三件套：`MagicMock` 配 `.return_value`、`.assert_not_called()` / `.assert_called_once_with()`（**本身就是断言不能套 assert**）、`types.SimpleNamespace` 模拟 Qdrant `ScoredPoint` 的 `.payload` / `.score` 点属性结构。
+
+### Day 5 沉淀（口诀）
+
+1. Encoder 管向量口径，Retriever 管查法与排序。
+2. 先编码备好全量点，再删旧写新——失败别把库清空了。
+3. 批次循环用 extend 累加，用 `=` 只剩最后一批。
+4. `assert_not_called()` 自己就是断言，套 assert 恒失败。
+5. 显式 `close()` 关本地库，别把收尾留给解释器析构。
+
+
 

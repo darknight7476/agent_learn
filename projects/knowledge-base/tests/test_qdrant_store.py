@@ -1,4 +1,5 @@
 import uuid
+
 import numpy as np
 from qdrant_client.models import PointStruct
 
@@ -16,20 +17,22 @@ def test_upsert_no_duplicate():
     store = QdrantStore(collection_name='test', path=':memory:')
     store.create_collection()
     rng = np.random.default_rng(42)
-    point = [PointStruct(id=str(uuid.uuid4()), vector=rng.random(512).tolist(), payload={'text': 'Python 是一种编程语言'}),
-             PointStruct(id=str(uuid.uuid4()), vector=rng.random(512).tolist(), payload={'text': '机器学习是很有效的方法'}),
-             PointStruct(id=str(uuid.uuid4()), vector=rng.random(512).tolist(), payload={'text': '大模型可能取代人类'}),
-             ]
+    point = [
+        PointStruct(id=str(uuid.uuid4()), vector=rng.random(512).tolist(), payload={'text': 'Python 是一种编程语言'}),
+        PointStruct(id=str(uuid.uuid4()), vector=rng.random(512).tolist(), payload={'text': '机器学习是很有效的方法'}),
+        PointStruct(id=str(uuid.uuid4()), vector=rng.random(512).tolist(), payload={'text': '大模型可能取代人类'}),
+        ]
     store.add_points(point)
     point[0].payload = {'text': '语文比数学难'}
     store.add_points(point)
     assert store.client.count('test').count == 3
     assert store.client.retrieve(
         collection_name='test',
-        ids = [point[0].id],
+        ids=[point[0].id],
         with_payload=True,
         with_vectors=False
     )[0].payload == {'text': '语文比数学难'}
+
 
 def test_delete_is_idempotent():
     store = QdrantStore(collection_name='test', path=':memory:')

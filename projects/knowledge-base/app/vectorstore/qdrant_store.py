@@ -1,5 +1,13 @@
 from qdrant_client import QdrantClient
-from qdrant_client.models import Distance, PointStruct, VectorParams
+from qdrant_client.models import (
+    Distance,
+    FieldCondition,
+    Filter,
+    FilterSelector,
+    MatchValue,
+    PointStruct,
+    VectorParams,
+)
 
 
 class QdrantStore:
@@ -20,7 +28,7 @@ class QdrantStore:
         # 已存在直接 return；不存在才 create_collection(..., vectors_config=VectorParams(...))
         # distance 用 Distance.COSINE
         if self.client.collection_exists(self.collection_name):
-            return None
+            return
         self.client.create_collection(
             collection_name=self.collection_name,
             vectors_config=VectorParams(
@@ -43,8 +51,35 @@ class QdrantStore:
             self.client.delete_collection(
                 collection_name=self.collection_name,
             )
-        return None
 
     def get_collection_info(self):
         # 返回 self.client.get_collection(self.collection_name)
         return self.client.get_collection(self.collection_name)
+
+    def search(self, query_vector: list[float], top_k: int = 5):
+        # 调 self.client.query_points(...) 返回 .points
+        return self.client.query_points(
+            collection_name=self.collection_name,
+            query=query_vector,
+            limit=top_k,
+            with_payload=True,
+        ).points
+
+    def delete_by_doc_path(self, doc_path: str) -> None:
+        # 构造 FilterSelector(filter=Filter(must=[FieldCondition(key="doc_path", match=MatchValue(value=doc_path))]))
+        # 调 self.client.delete(collection_name=..., points_selector=...)
+        condition = FilterSelector(
+            filter=Filter(
+                must=[
+                    FieldCondition(key='doc_path',
+                                   match=MatchValue(value=doc_path))
+                ]
+            )
+        )
+        self.client.delete(
+            collection_name=self.collection_name,
+            points_selector=condition,
+        )
+
+    def close(self):
+        self.client.close()
