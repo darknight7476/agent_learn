@@ -2,15 +2,16 @@ import jieba
 from rank_bm25 import BM25Okapi
 
 
-def tokenize(text: str) -> list[str]:
+def default_tokenize(text: str) -> list[str]:
     # 用 jieba 把文本切成 token 列表
-    return jieba.lcut(text)
+    tokens = jieba.lcut(text)
+    return tokens
 
 
 class BM25Retriever:
     def __init__(self, documents: list[str]):
         # 对每篇文档 tokenize，得到 tokenized_docs（list[list[str]]）
-        tokenized_docs = [tokenize(document) for document in documents]
+        tokenized_docs = [default_tokenize(document) for document in documents]
         # 用 tokenized_docs 构建 BM25Okapi 实例
         self.bm25 = BM25Okapi(tokenized_docs)
         # 保存原始 documents（返回时要用原文）
@@ -18,7 +19,7 @@ class BM25Retriever:
 
     def retrieve(self, query: str, top_k: int = 5) -> list[dict]:
         # 对 query 用同一个 tokenize（两边分词方式必须一致！）
-        tokenized_query = tokenize(query)
+        tokenized_query = default_tokenize(query)
         # scores = self.bm25.get_scores(tokenized_query)
         scores = self.bm25.get_scores(tokenized_query)
         # 按分数降序取前 top_k 个下标

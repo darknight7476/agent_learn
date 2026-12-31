@@ -19,10 +19,10 @@ def run():
         query = " ".join(args)  # 防用户没带引号：python -m scripts.search Python 有什么用途
         result = retriever.retrieve(query)
         for res in result:
-            print(f"Source: {res.get('source')}")
-            print(f"Page : {res.get('page')}")
-            print(f"Score: {res.get('score'):.4f}")
-            print(f"Text: {res.get('text')[:200]}")
+            print(f"Source: {res.metadata.get('source')}")
+            print(f"Page : {res.metadata.get('page')}")
+            print(f"Score: {res.score:.4f}")
+            print(f"Text: {res.content[:200]}")
     else:
         while True:
             query = input("输入问题 (q 退出): ").strip()
@@ -30,11 +30,12 @@ def run():
                 break
             result = retriever.retrieve(query)
             for res in result:
-                print(f"Source: {res.get('source')}")
-                print(f"Page : {res.get('page')}")
-                print(f"Score: {res.get('score'):.4f}")
-                print(f"Text: {res.get('text')[:200]}")
+                print(f"Source: {res.metadata.get('source')}")
+                print(f"Page : {res.metadata.get('page')}")
+                print(f"Score: {res.score:.4f}")
+                print(f"Text: {res.content[:200]}")
     store.close()
+
 
 if __name__ == '__main__':
     run()

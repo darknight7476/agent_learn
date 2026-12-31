@@ -32,10 +32,12 @@ def test_retrieve_formats_hits():
     # 配置假 store：被调时返回两条带 .payload 和 .score 的假命中对象
     store.search.return_value = [
         SimpleNamespace(
+            id='1',
             payload={"text": "Python 是一种编程语言", "source": "python.pdf", "page": 3},
             score=0.86,
         ),
         SimpleNamespace(
+            id='2',
             payload={"text": "后端开发常用 Python", "source": "web.pdf", "page": 7},
             score=0.72,
         ),
@@ -45,7 +47,8 @@ def test_retrieve_formats_hits():
     results = retriever.retrieve(query="Python 有什么用途？", top_k=2)
 
     assert len(results) == 2
-    assert results[0] == {"text": "Python 是一种编程语言", "source": "python.pdf", "page": 3, "score": 0.86}
-    assert results[1]['page'] == 7
+    assert results[0].content == "Python 是一种编程语言"
+    assert results[0].metadata == {"source": "python.pdf", "page": 3}
+    assert results[1].metadata['page'] == 7
     encoder.encode_query.assert_called_once_with("Python 有什么用途？")
     assert len(store.search.call_args.args[0]) == 512
