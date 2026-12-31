@@ -1,10 +1,11 @@
 import json
 from pathlib import Path
+
+from app.config import setting
+from app.embedding.encoder import EmbeddingEncoder
 from app.retrieval.bm25 import BM25Retriever
 from app.retrieval.retriever import Retriever
 from app.vectorstore.qdrant_store import QdrantStore
-from app.config import setting
-from app.embedding.encoder import EmbeddingEncoder
 
 store = QdrantStore(
     collection_name=setting.COLLECTION_NAME,

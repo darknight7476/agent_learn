@@ -8,7 +8,9 @@ from qdrant_client.models import (
     PointStruct,
     VectorParams,
 )
+
 from app.logging import get_logger
+
 logger = get_logger(__name__)
 
 class QdrantStore:

@@ -1,5 +1,7 @@
 import jieba
-from app.retrieval.bm25 import BM25Retriever,collect_identifiers,register_identifiers
+
+from app.retrieval.bm25 import collect_identifiers, register_identifiers
+
 
 def test_bm25():
     ids = collect_identifiers(["用 response_model 声明，配合 path_params 使用 BackgroundTasks"])

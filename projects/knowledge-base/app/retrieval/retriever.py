@@ -1,5 +1,5 @@
-from app.schemas.retrieval import RetrievalResult
 from app.retrieval.base import BaseRetriever
+from app.schemas.retrieval import RetrievalResult
 
 
 class Retriever(BaseRetriever):
