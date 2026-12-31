@@ -1,7 +1,9 @@
 import time
 import uuid
 from pathlib import Path
+
 from qdrant_client.models import PointStruct
+
 from app.config import setting
 from app.embedding.encoder import EmbeddingEncoder
 from app.ingestion.chunker import TextChunker

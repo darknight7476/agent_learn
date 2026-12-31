@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+
 from app.config import setting
 from app.embedding.encoder import EmbeddingEncoder
 from app.retrieval.retriever import Retriever

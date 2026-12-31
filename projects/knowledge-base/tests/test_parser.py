@@ -1,7 +1,9 @@
 import re
+
 import pytest
-from app.ingestion.parser import parse_file
+
 from app.ingestion.cleaner import clean_text
+from app.ingestion.parser import parse_file
 
 
 def test_parse_markdown_utf8(tmp_path):
