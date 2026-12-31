@@ -9,7 +9,7 @@ from app.retrieval.reranker import CrossEncoderReranker
 
 def test_reranker():
     model = MagicMock()
-    model.predict.return_value = np.array([0.8, 0.6, 0.1])
+    model.compute_score.return_value = np.array([0.8, 0.6, 0.1])
     test_input = [
         SimpleNamespace(
             id='1',
