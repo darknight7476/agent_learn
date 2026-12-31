@@ -40,3 +40,16 @@ def test_delete_is_idempotent():
     store.delete_collection()
     assert store.client.collection_exists('test') is False
     store.delete_collection()
+
+def test_scroll_all():
+    store = QdrantStore(collection_name='test', path=':memory:')
+    store.create_collection()
+    rng = np.random.default_rng(42)
+    point = [
+        PointStruct(id=str(uuid.uuid4()), vector=rng.random(512).tolist(), payload={'text': 'Python 是一种编程语言'}),
+        PointStruct(id=str(uuid.uuid4()), vector=rng.random(512).tolist(), payload={'text': '机器学习是很有效的方法'}),
+        PointStruct(id=str(uuid.uuid4()), vector=rng.random(512).tolist(), payload={'text': '大模型可能取代人类'}),
+    ]
+    store.add_points(point)
+    res = store.scroll_all()
+    assert len(res) == 3

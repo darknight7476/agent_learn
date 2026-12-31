@@ -8,7 +8,8 @@ from qdrant_client.models import (
     PointStruct,
     VectorParams,
 )
-
+from app.logging import get_logger
+logger = get_logger(__name__)
 
 class QdrantStore:
     def __init__(
@@ -64,6 +65,28 @@ class QdrantStore:
             limit=top_k,
             with_payload=True,
         ).points
+
+    def scroll_all(self, batch_size: int = 256) -> list:
+        # scroll(collection_name, limit=batch_size, with_payload=True,
+        #                with_vectors=False)  ← with_vectors 关掉省带宽
+        # 用返回的 next_page_offset 翻页，直到 None（回忆 week8 笔记：返回二元组）
+        # 累加 points 返回；结束后打一行日志：共 N 点
+        points = []
+        offset = None
+        while True:
+            point, next_offset = self.client.scroll(
+                collection_name=self.collection_name,
+                limit=batch_size,
+                with_payload=True,
+                with_vectors=False,
+                offset=offset
+            )
+            points.extend(point)
+            offset = next_offset
+            if offset is None:
+                break
+        logger.info("scroll_all 完成，共 %d 点", len(points))
+        return points
 
     def delete_by_doc_path(self, doc_path: str) -> None:
         # 构造 FilterSelector(filter=Filter(must=[FieldCondition(key="doc_path", match=MatchValue(value=doc_path))]))
