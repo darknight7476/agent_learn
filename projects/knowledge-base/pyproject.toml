@@ -8,11 +8,14 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
+    "flagembedding>=1.4.2",
+    "jieba>=0.42.1",
     "numpy>=2.4.6",
     "pydantic-settings>=2.16.4",
     "pymupdf>=2.3",
     "pytest>=9.2.0",
     "qdrant-client>=1.21.0",
+    "rank-bm25>=0.2.2",
     "sentence-transformers>=6.3.0",
     "torch==2.14.1",
     "torchvision==0.29.1",
