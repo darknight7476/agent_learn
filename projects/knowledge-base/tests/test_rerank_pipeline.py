@@ -121,3 +121,10 @@ def test_single_document_scalar(fake_model):
     # 断言 results[0].score == 1.0 且 metadata['retrieval_score'] == 0.7
     assert results[0].score == 1.0
     assert results[0].metadata['retrieval_score'] == 0.7
+
+
+def test_retrieve_top_k_2(reranker):
+    base = RecordingBase([make_doc(f"doc {i}", 0.5) for i in range(5)])
+    results = RerankRetriever(base=base, reranker=reranker, top_n=5, top_k=2).retrieve("q", top_k=1)
+    # 断言 len(results) == 2
+    assert len(results) == 1

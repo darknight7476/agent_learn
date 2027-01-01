@@ -7,6 +7,7 @@ from app.retrieval.retriever import Retriever
 from app.vectorstore.qdrant_store import QdrantStore
 
 
+
 def evaluate():
     # 读取 data/eval_questions.json（encoding='utf-8'）得到题目列表
     with open('data/eval_questions.json', encoding='utf-8') as f:

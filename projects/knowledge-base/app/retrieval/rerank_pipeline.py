@@ -14,11 +14,12 @@ class RerankRetriever(BaseRetriever):
         self.top_n = top_n
         self.top_k = top_k
 
-    def retrieve(self, query: str) -> list[RetrievalResult]:
+    def retrieve(self, query: str, top_k: int | None = None) -> list[RetrievalResult]:
+        k = top_k if top_k is not None else self.top_k
         if not query or not query.strip():
             raise ValueError("查询不能为空")
         # base.retrieve(query, top_k=top_n) 深召回
         base_result = self.base.retrieve(query=query, top_k=self.top_n)
         # reranker 对 (query, content) 打分
-        rerank_result = self.reranker.rerank(query=query, documents=base_result, top_k=self.top_k)
+        rerank_result = self.reranker.rerank(query=query, documents=base_result, top_k=k)
         return rerank_result
